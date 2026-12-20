@@ -1,0 +1,46 @@
+# FinOps Copilot
+
+An accounts receivable assistant for finance teams investigating overdue invoices.
+
+**Status: contract design.** The first deliverable is a payment event specification with synthetic examples. The ERP simulator, ingestion service and AI assistant are not implemented yet.
+
+## Should we send a reminder?
+
+An analyst sees invoice `INV-1042` on the overdue list. The customer says they paid yesterday. The ERP sent a payment notification twice, but the local dashboard still shows an open balance.
+
+The assistant should answer three separate questions:
+
+| Question | Source of evidence | If evidence is missing |
+| --- | --- | --- |
+| Was the invoice paid? | ERP payment record and synchronization status | Flag the discrepancy and request reconciliation. |
+| Is a reminder allowed? | Applicable policy, version and section | Show which rule could not be verified. |
+| What can I do next? | Analyst permissions and explicit approval | Keep the session read-only. |
+
+The first engineering problem is making one payment count once, even when delivery is repeated. A language model should never decide whether to post a payment.
+
+## Inspect the first contract
+
+Compare the [original event](examples/payment-received.json) with a [second notification](examples/payment-renotified.json). The event IDs differ, but both describe payment `PAY-731`. Filtering only by event ID would miss this duplicate.
+
+- [Payment event schema](contracts/payment-received.v1.schema.json) — required fields, identifiers and monetary units.
+- [Acceptance cases](docs/payment-ingestion.md) — expected behavior under replay, conflicts and crashes.
+- [Architecture decision](docs/adr/0001-payment-identity.md) — why delivery and payment need separate identities.
+
+To check the example payloads locally with `uv` installed, run from the repository root:
+
+```sh
+uvx check-jsonschema --schemafile contracts/payment-received.v1.schema.json examples/payment-received.json examples/payment-renotified.json
+```
+
+This checks the shape of each message. It does not test database behavior or prove that a payment is applied only once.
+
+## Planned milestones
+
+| Milestone | Evidence required before marking it complete |
+| --- | --- |
+| 1. Reliable ingestion · Python, FastAPI, PostgreSQL | Replay both examples concurrently and verify one payment in a database integration test. |
+| 2. Failure recovery | Stop a worker mid-job, restore it and demonstrate recovery, bounded retries and manual replay. |
+| 3. Policy retrieval · pgvector | Publish a labeled question set, retrieval results and examples of unsupported questions. |
+| 4. Analyst assistant · LangGraph and MCP | Trace a disputed invoice from source records to a cited answer. Test denied actions and approval before ticket creation. |
+
+**Scope:** simulated ERP, synthetic customer records and fictional policies. No money movement, live customer data or automated collections.

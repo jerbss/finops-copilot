@@ -1,0 +1,8 @@
+{
+  "event_type": "payment.received.v1",
+  "event_id": "EVT-901",
+  "payment_id": "PAY-731",
+  "invoice_id": "INV-1042",
+  "currency": "BRL",
+  "amount_minor": 12500
+}

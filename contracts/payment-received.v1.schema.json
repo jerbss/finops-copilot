@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Payment received v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "event_type": {
+      "const": "payment.received.v1"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^EVT-[0-9]+$"
+    },
+    "payment_id": {
+      "type": "string",
+      "pattern": "^PAY-[0-9]+$"
+    },
+    "invoice_id": {
+      "type": "string",
+      "pattern": "^INV-[0-9]+$"
+    },
+    "currency": {
+      "const": "BRL"
+    },
+    "amount_minor": {
+      "description": "Amount in Brazilian centavos.",
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "required": [
+    "event_type",
+    "event_id",
+    "payment_id",
+    "invoice_id",
+    "currency",
+    "amount_minor"
+  ]
+}
