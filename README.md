@@ -4,7 +4,7 @@
 
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
-**Status: local ERP simulator.** Look up a synthetic payment by ID. The ingestion service and AI assistant are not implemented yet.
+**Status: read-only HTTP integration.** A typed client retrieves a synthetic payment from the local ERP simulator. No payment is persisted. Background synchronization and the AI assistant are not implemented yet.
 
 ## Run the simulator
 
@@ -15,6 +15,25 @@ uv run --locked uvicorn erp:app --host 127.0.0.1 --port 8765
 ```
 
 Open [interactive API docs](http://127.0.0.1:8765/docs) and try `GET /payments/{payment_id}`. `PAY-731` returns 12,500 centavos for invoice `INV-1042`. Try `PAY-999` for a missing record (404) or `731` for an invalid ID (422). Data is read-only and held in memory.
+
+## Look up a payment from FinOps
+
+Leave the simulator running. In a second terminal, run:
+
+```sh
+uv run --locked python -m erp_client PAY-731
+```
+
+The [client](erp_client.py) makes one HTTP request to the simulator on `127.0.0.1:8765` (override with `--port`). It validates the returned ID, invoice, integer amount and currency before printing JSON. Network operations have a five-second timeout per phase. There are no automatic retries.
+
+| Try | Result | Exit code |
+| --- | --- | --- |
+| `PAY-731` | Payment for `INV-1042`, 12,500 centavos | `0` |
+| `PAY-999` | No matching payment (HTTP 404) | `3` |
+| `731` | Invalid ID, rejected before any request | `2` |
+| Stop the simulator and repeat `PAY-731` | ERP unavailable | `1` |
+
+Only successful lookups write to stdout. Timeouts, unexpected HTTP responses and invalid payment data also exit with `1` and report the problem on stderr. A failed lookup does not establish that an invoice is unpaid.
 
 ## Quality checks
 
