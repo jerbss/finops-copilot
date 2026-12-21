@@ -1,5 +1,7 @@
 # FinOps Copilot
 
+[![CI](https://github.com/jerbss/finops-copilot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jerbss/finops-copilot/actions/workflows/ci.yml)
+
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
 **Status: local ERP simulator.** Look up a synthetic payment by ID. The ingestion service and AI assistant are not implemented yet.
@@ -14,10 +16,16 @@ uv run --locked uvicorn erp:app --host 127.0.0.1 --port 8765
 
 Open [interactive API docs](http://127.0.0.1:8765/docs) and try `GET /payments/{payment_id}`. `PAY-731` returns 12,500 centavos for invoice `INV-1042`. Try `PAY-999` for a missing record (404) or `731` for an invalid ID (422). Data is read-only and held in memory.
 
+## Quality checks
+
+[CI](.github/workflows/ci.yml) runs on every pull request and push to `main` with Python 3.13 and 3.14. To run the same checks locally with your selected Python version:
+
 ```sh
-uv run --locked python -m pytest -q
+uv sync --locked
+uv run --locked ruff format --check .
 uv run --locked ruff check .
-uv run --locked mypy --strict erp.py tests
+uv run --locked mypy --strict .
+uv run --locked python -m pytest -q
 ```
 
 ## Should we send a reminder?
