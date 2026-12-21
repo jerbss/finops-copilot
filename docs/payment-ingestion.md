@@ -23,4 +23,4 @@ Start each case with an open invoice `INV-1042` for BRL 125.00 and no payments. 
 
 Use a real PostgreSQL instance for concurrency and rollback tests. Inspect the inbox, payment rows and invoice balance independently: a balance clamped at zero could hide an extra payment. Run the tests without network access to an ERP or model provider.
 
-For the recovery milestone, simulate an unavailable ERP. Verify that transient errors retry with bounded backoff, exhausted jobs remain inspectable, and an authorized replay uses the original payment identity.
+For [failure recovery in M1](https://github.com/jerbss/finops-copilot/issues/12), simulate an unavailable ERP. Verify that transient errors retry with bounded backoff, exhausted jobs remain inspectable, and an authorized replay uses the original payment identity.

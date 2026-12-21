@@ -105,13 +105,22 @@ uvx check-jsonschema --schemafile contracts/payment-received.v1.schema.json exam
 
 This checks the shape of each message. It does not test database behavior or prove that a payment is applied only once.
 
-## Planned milestones
+## Roadmap
 
-| Milestone | Evidence required before marking it complete |
-| --- | --- |
-| 1. Reliable ingestion · Python, FastAPI, PostgreSQL | Replay both examples concurrently and verify one payment in a database integration test. |
-| 2. Failure recovery | Stop a worker mid-job, restore it and demonstrate recovery, bounded retries and manual replay. |
-| 3. Policy retrieval · pgvector | Publish a labeled question set, retrieval results and examples of unsupported questions. |
-| 4. Analyst assistant · LangGraph and MCP | Trace a disputed invoice from source records to a cited answer. Test denied actions and approval before ticket creation. |
+These are **release targets**, not shipped versions. Each milestone links to its live GitHub issues. A release requires the evidence below, not just a closed task list.
+
+| Target | Milestone | What a reviewer should be able to verify |
+| --- | --- | --- |
+| `v0.1.0` | [M1 — Reliable ERP Integration](https://github.com/jerbss/finops-copilot/milestone/1) | Replay two notifications for one payment, recover from an outage and reconcile a missed webhook without double counting. |
+| `v0.2.0` | [M2 — Policy retrieval with citations](https://github.com/jerbss/finops-copilot/milestone/2) | Verify an answer against a dated policy section, or see an explicit refusal when no evidence applies. |
+| `v0.2.0` | [M3 — Permissioned MCP tools](https://github.com/jerbss/finops-copilot/milestone/3) | Query a disputed invoice from a separate MCP client. Confirm that unauthorized writes are denied. |
+| `v0.2.0` | [M4 — Analyst assistant with LangGraph](https://github.com/jerbss/finops-copilot/milestone/4) | Trace a reminder decision to the ledger and policy. Cancel or approve a ticket without creating duplicates. |
+| `v1.0.0` | [M5 — Evaluation and observability](https://github.com/jerbss/finops-copilot/milestone/5) | Reproduce a 50-case evaluation and inspect redacted traces for failed cases. |
+| `v1.0.0` | [M6 — Analyst workspace](https://github.com/jerbss/finops-copilot/milestone/6) | Investigate the invoice, check sync health and approve a ticket in the browser. |
+| `v1.0.0` | [M7 — Reproducible portfolio release](https://github.com/jerbss/finops-copilot/milestone/7) | Run the demo from a clean checkout and inspect the architecture, evaluation report and limitations. |
+
+**Issue views:** [Backlog](https://github.com/jerbss/finops-copilot/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22status%3Abacklog%22) · [Ready](https://github.com/jerbss/finops-copilot/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22status%3Aready%22) · [In progress](https://github.com/jerbss/finops-copilot/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22status%3Ain-progress%22) · [In review](https://github.com/jerbss/finops-copilot/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22status%3Ain-review%22) · [Done](https://github.com/jerbss/finops-copilot/issues?q=is%3Aissue%20is%3Aclosed%20reason%3Acompleted)
+
+[Trace a payment through the code](docs/engineering-guide.md) · [Browse milestones](https://github.com/jerbss/finops-copilot/milestones)
 
 **Scope:** simulated ERP, synthetic customer records and fictional policies. No money movement, live customer data or automated collections.
