@@ -2,7 +2,23 @@
 
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
-**Status: contract design.** The first deliverable is a payment event specification with synthetic examples. The ERP simulator, ingestion service and AI assistant are not implemented yet.
+**Status: local ERP simulator.** Look up a synthetic payment by ID. The ingestion service and AI assistant are not implemented yet.
+
+## Run the simulator
+
+With `uv` installed, run from the repository root:
+
+```sh
+uv run --locked uvicorn erp:app --host 127.0.0.1 --port 8765
+```
+
+Open [interactive API docs](http://127.0.0.1:8765/docs) and try `GET /payments/{payment_id}`. `PAY-731` returns 12,500 centavos for invoice `INV-1042`. Try `PAY-999` for a missing record (404) or `731` for an invalid ID (422). Data is read-only and held in memory.
+
+```sh
+uv run --locked python -m pytest -q
+uv run --locked ruff check .
+uv run --locked mypy --strict erp.py tests
+```
 
 ## Should we send a reminder?
 
