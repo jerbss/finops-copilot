@@ -1,0 +1,143 @@
+"""PostgreSQL ledger for the simulated ERP."""
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import sqlalchemy as sa
+from dotenv import load_dotenv
+from sqlalchemy.dialects.postgresql import insert
+
+from erp_client import Payment
+
+metadata = sa.MetaData()
+
+
+def database() -> sa.Engine:
+    load_dotenv(Path(__file__).with_name(".env"))
+    password = os.getenv("FINOPS_DB_PASSWORD")
+    if not password:
+        raise RuntimeError("Set FINOPS_DB_PASSWORD before using the ledger")
+    url = sa.URL.create(
+        "postgresql+psycopg",
+        username="finops",
+        password=password,
+        host="127.0.0.1",
+        port=55432,
+        database="finops",
+    )
+    return sa.create_engine(url, connect_args={"connect_timeout": 5})
+
+
+customers = sa.Table(
+    "customers",
+    metadata,
+    sa.Column("customer_id", sa.Text, primary_key=True),
+    sa.Column("name", sa.Text, nullable=False),
+    sa.CheckConstraint("customer_id ~ '^CUS-[0-9]+$'", name="customer_id_format"),
+)
+
+invoices = sa.Table(
+    "invoices",
+    metadata,
+    sa.Column("invoice_id", sa.Text, primary_key=True),
+    sa.Column("customer_id", sa.ForeignKey("customers.customer_id"), nullable=False),
+    sa.Column("total_minor", sa.BigInteger, nullable=False),
+    sa.Column("currency", sa.Text, nullable=False),
+    sa.CheckConstraint("invoice_id ~ '^INV-[0-9]+$'", name="invoice_id_format"),
+    sa.CheckConstraint("total_minor > 0", name="invoice_positive"),
+    sa.CheckConstraint("currency = 'BRL'", name="invoice_brl"),
+)
+
+payments = sa.Table(
+    "payments",
+    metadata,
+    sa.Column("payment_id", sa.Text, primary_key=True),
+    sa.Column(
+        "invoice_id", sa.ForeignKey("invoices.invoice_id"), nullable=False, index=True
+    ),
+    sa.Column("amount_minor", sa.BigInteger, nullable=False),
+    sa.Column("currency", sa.Text, nullable=False),
+    sa.Column(
+        "imported_at",
+        sa.DateTime(timezone=True),
+        nullable=False,
+        server_default=sa.func.now(),
+    ),
+    sa.CheckConstraint("payment_id ~ '^PAY-[0-9]+$'", name="payment_id_format"),
+    sa.CheckConstraint("amount_minor > 0", name="payment_positive"),
+    sa.CheckConstraint("currency = 'BRL'", name="payment_brl"),
+)
+
+
+def seed_demo(conn: sa.Connection) -> None:
+    """Provision the synthetic invoice without changing existing records."""
+    conn.execute(
+        insert(customers)
+        .values(customer_id="CUS-1", name="Aurora Demo")
+        .on_conflict_do_nothing()
+    )
+    conn.execute(
+        insert(invoices)
+        .values(
+            invoice_id="INV-1042",
+            customer_id="CUS-1",
+            total_minor=12500,
+            currency="BRL",
+        )
+        .on_conflict_do_nothing()
+    )
+
+
+@dataclass(frozen=True)
+class ImportResult:
+    status: Literal["inserted", "duplicate"]
+    balance_minor: int
+
+
+def record_payment(conn: sa.Connection, payment: Payment) -> ImportResult:
+    """Apply a payment within the caller's transaction."""
+    # Serialize writers for this invoice before reading the sum (READ COMMITTED).
+    total = conn.execute(
+        sa.select(invoices.c.total_minor)
+        .where(invoices.c.invoice_id == payment.invoice_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if total is None:
+        raise ValueError("Unknown invoice: sync invoice data first")
+    paid = conn.scalar(
+        sa.select(sa.func.sum(payments.c.amount_minor)).where(
+            payments.c.invoice_id == payment.invoice_id
+        )
+    )
+    balance = int(total) - int(paid or 0)
+    # A full replay is valid even after the balance reaches zero.
+    if payment.amount_minor > balance:
+        existing = conn.scalar(
+            sa.select(payments.c.payment_id).where(
+                payments.c.payment_id == payment.payment_id
+            )
+        )
+        if existing is None:
+            raise ValueError("Payment exceeds outstanding balance")
+    added = conn.scalar(
+        insert(payments)
+        .values(**payment.model_dump())
+        .on_conflict_do_nothing()
+        .returning(payments.c.payment_id)
+    )
+    if added is None:
+        stored = conn.execute(
+            sa.select(
+                payments.c.invoice_id, payments.c.amount_minor, payments.c.currency
+            ).where(payments.c.payment_id == payment.payment_id)
+        ).one()
+        if tuple(stored) != (
+            payment.invoice_id,
+            payment.amount_minor,
+            payment.currency,
+        ):
+            raise ValueError("Payment ID conflict: original data preserved")
+        return ImportResult("duplicate", balance)
+    return ImportResult("inserted", balance - payment.amount_minor)

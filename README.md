@@ -4,7 +4,7 @@
 
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
-**Status: read-only HTTP integration.** A typed client retrieves a synthetic payment from the local ERP simulator. No payment is persisted. Background synchronization and the AI assistant are not implemented yet.
+**Working today:** fetch a payment from a simulated ERP and import it into PostgreSQL without double-counting it. [Try the replay demo](#import-the-same-payment-twice) or inspect the [concurrency test](tests/test_ledger.py). Imports are manual. Webhooks, background synchronization and the AI assistant are not implemented yet.
 
 ## Run the simulator
 
@@ -35,6 +35,32 @@ The [client](erp_client.py) makes one HTTP request to the simulator on `127.0.0.
 
 Only successful lookups write to stdout. Timeouts, unexpected HTTP responses and invalid payment data also exit with `1` and report the problem on stderr. A failed lookup does not establish that an invoice is unpaid.
 
+## Import the same payment twice
+
+Keep the ERP running. From a second terminal at the repository root, start a local PostgreSQL 17 database with Docker Compose. On first setup only, generate a password for this demo in the ignored `.env` file. The command refuses to overwrite an existing file. Keep it for the lifetime of the volume.
+
+```sh
+uv run --locked python -c "from pathlib import Path; import secrets; Path('.env').open('x').write('FINOPS_DB_PASSWORD='+secrets.token_hex(24)+chr(10))"
+```
+
+```sh
+docker compose up -d --wait db
+uv run --locked alembic upgrade head
+uv run --locked python -m sync_payment seed-demo
+uv run --locked python -m sync_payment import PAY-731
+uv run --locked python -m sync_payment import PAY-731
+```
+
+On a fresh database the seed creates a customer and an open invoice, not a payment. The first import reports `inserted`, the next `duplicate`. Both report `balance_minor: 0`. Verify the actual number of rows, not just the balance:
+
+```sh
+docker compose exec -T db psql -U finops -d finops -c "SELECT payment_id, count(*), sum(amount_minor) FROM payments WHERE payment_id = 'PAY-731' GROUP BY payment_id;"
+```
+
+Expect one row for `PAY-731` totaling 12,500 centavos. `docker compose stop db` stops PostgreSQL without deleting the volume. Start it again with `docker compose up -d --wait db` and repeat the query to check persistence. The database listens only on `127.0.0.1:55432`.
+
+A repeated payment ID with different data is a conflict, not a correction. The import also rejects missing invoices and overpayments. [How the ledger handles concurrent writes](docs/adr/0002-ledger.md).
+
 ## Quality checks
 
 [CI](.github/workflows/ci.yml) runs on every pull request and push to `main` with Python 3.13 and 3.14. To run the same checks locally with your selected Python version:
@@ -46,6 +72,8 @@ uv run --locked ruff check .
 uv run --locked mypy --strict .
 uv run --locked python -m pytest -q
 ```
+
+Without `FINOPS_TEST_DB=1`, the PostgreSQL tests are skipped. For the full suite, start the database as above, then set `export FINOPS_TEST_DB=1` (Bash) or `$env:FINOPS_TEST_DB = '1'` (PowerShell) and run `uv run --locked python -m pytest -q`. Each database test migrates and removes a private schema. CI also runs `uv run --locked alembic check` to detect schema drift.
 
 ## Should we send a reminder?
 
