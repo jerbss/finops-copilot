@@ -1,0 +1,4 @@
+Run `uv run --locked alembic upgrade head` from the repository root.
+Use `alembic revision --autogenerate -m "..."` after changing the SQLAlchemy
+metadata in ledger.py. Review generated SQL before applying a migration.
+Downgrades may delete data; test them only on disposable schemas.

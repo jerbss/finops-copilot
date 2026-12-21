@@ -39,5 +39,16 @@ jobs:
         run: uv run --locked ruff check .
       - name: Check types
         run: uv run --locked mypy --strict .
-      - name: Run tests
+      - name: Start isolated PostgreSQL
+        run: |
+          umask 077
+          printf 'FINOPS_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+          docker compose up -d --wait --wait-timeout 90 db
+      - name: Verify database migrations
+        run: |
+          uv run --locked alembic upgrade head
+          uv run --locked alembic check
+      - name: Run tests including PostgreSQL
+        env:
+          FINOPS_TEST_DB: "1"
         run: uv run --locked python -m pytest -q
