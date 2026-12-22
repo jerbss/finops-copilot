@@ -21,3 +21,10 @@ def test_creates_every_secret_when_env_is_missing(tmp_path: Path) -> None:
     env = tmp_path / ".env"
     assert init_env.main(env) == 0
     assert set(dotenv_values(env)) == set(init_env.KEYS)
+
+
+def test_operator_is_added_once(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    assert init_env.main(env, operator="jerbss") == 0
+    assert init_env.main(env, operator="someone-else") == 0
+    assert dotenv_values(env)["FINOPS_OPERATORS"] == "jerbss"

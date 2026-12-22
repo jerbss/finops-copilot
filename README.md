@@ -4,7 +4,7 @@
 
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
-**Working today:** a simulated ERP sends signed payment webhooks; FinOps stores each one durably, verifies it against the ERP and applies it to a PostgreSQL ledger without double-counting. [Send a signed notification](#receive-a-signed-payment-notification), then [apply it](#apply-pending-events-to-the-ledger). Automatic retries with backoff, dead-letter replay, reconciliation and the AI assistant are not implemented yet.
+**Working today:** a simulated ERP sends signed payment webhooks; FinOps stores each one durably, verifies it against the ERP and applies it to a PostgreSQL ledger without double-counting. ERP outages are retried with backoff; exhausted events are dead-lettered and can be replayed with an audited reason. [Send a signed notification](#receive-a-signed-payment-notification), [apply it](#apply-pending-events-to-the-ledger) and [break the ERP on purpose](#recover-from-an-erp-outage). Reconciliation and the AI assistant are not implemented yet.
 
 ## Run the simulator
 
@@ -120,9 +120,36 @@ Running the worker again prints nothing. `PAY-731` has one row of 12,500 centavo
 | ERP has different invoice, amount or currency | `needs_review` | Unchanged |
 | ERP has no record of the payment | `needs_review` | Unchanged |
 | Ledger rejects it (unknown invoice, overpayment, payment ID conflict) | `needs_review` | Unchanged |
-| ERP unavailable or timing out | Stays `pending`, retried after the lease | Unchanged |
+| ERP unavailable, timing out or returning `5xx` | Stays `pending`; retried with backoff, then `dead` after 5 attempts | Unchanged |
 
-Events marked `needs_review` are not retried. Bounded retries and audited manual replay are [planned](https://github.com/jerbss/finops-copilot/issues/12).
+`needs_review` and `dead` events are not retried automatically. An operator can [requeue them](#recover-from-an-erp-outage).
+
+## Recover from an ERP outage
+
+Allow yourself to requeue failed events (once; the name is stored in `.env`), then keep a worker running with a short backoff so the demo is quick:
+
+```sh
+uv run --locked python -m init_env --operator your-name
+uv run --locked python -m worker --watch --backoff 1
+```
+
+In another terminal, make the ERP fail the next two lookups (`"mode": "timeout"` delays them past the client timeout instead), then deliver a notification for an unprocessed event:
+
+```sh
+curl -X POST http://127.0.0.1:8765/simulate/outage -H "Content-Type: application/json" -d '{"remaining": 2}'
+uv run --locked python -m send_webhook examples/payment-received.json
+```
+
+On a fresh database the worker prints `deferred` for attempts 1 and 2 (`ERP returned HTTP 503`), then `processed` · `inserted` on attempt 3. Each retry waits between half and all of 1, 2, 4… times the base backoff, capped at 5 minutes. State lives in PostgreSQL, so stopping and restarting the worker between attempts changes nothing.
+
+Use `--max-attempts 2` with a two-lookup outage to see an event dead-letter. Then:
+
+```sh
+uv run --locked python -m replay list
+uv run --locked python -m replay requeue EVT-902 --actor your-name --reason "ERP restored after the outage"
+```
+
+`list` shows `dead` and `needs_review` events with their last error. `requeue` returns one of them to `pending` and resets its attempts. Every request, granted or refused, is written to the append-only `inbox_replays` table with the actor, reason and previous state. Names not in `FINOPS_OPERATORS` are refused (exit code `2`), and processed events cannot be requeued. Replaying an event for a payment already in the ledger yields `duplicate`, not a second payment. [Retry policy and replay trade-offs](docs/adr/0005-retries-and-replay.md).
 
 ## Quality checks
 
