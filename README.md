@@ -4,7 +4,7 @@
 
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
-**Working today:** fetch a payment from a simulated ERP, import it into PostgreSQL without double-counting it, and receive signed payment webhooks into a durable inbox. [Try the replay demo](#import-the-same-payment-twice) or [send a signed notification](#receive-a-signed-payment-notification). Webhook events are stored but not yet applied to the ledger. Background processing, failure recovery and the AI assistant are not implemented yet.
+**Working today:** a simulated ERP sends signed payment webhooks; FinOps stores each one durably, verifies it against the ERP and applies it to a PostgreSQL ledger without double-counting. [Send a signed notification](#receive-a-signed-payment-notification), then [apply it](#apply-pending-events-to-the-ledger). Automatic retries with backoff, dead-letter replay, reconciliation and the AI assistant are not implemented yet.
 
 ## Run the simulator
 
@@ -79,7 +79,7 @@ uv run --locked python -m send_webhook examples/payment-received.json
 uv run --locked python -m send_webhook examples/payment-renotified.json
 ```
 
-Expect `202 accepted`, `200 duplicate`, then `202 accepted`. Two events are now pending in the inbox, both for `PAY-731`; the ledger is unchanged until a worker applies them.
+Expect `202 accepted`, `200 duplicate`, then `202 accepted`. Two events are now pending in the inbox, both for `PAY-731`; the ledger is unchanged until the [worker applies them](#apply-pending-events-to-the-ledger).
 
 ```sh
 docker compose exec -T db psql -U finops -d finops -c "SELECT event_id, payment_id, received_at FROM inbox_events ORDER BY event_id;"
@@ -96,6 +96,33 @@ The [receiver](webhooks.py) authenticates before parsing and commits before ackn
 | Signed but invalid event (amount, currency, extra fields) | `422` | Nothing |
 | Body over 16 KiB | `413` | Nothing |
 | Database unavailable | `503` with `Retry-After` | Nothing; the sender should retry |
+
+## Apply pending events to the ledger
+
+With the ERP simulator still running, process the inbox:
+
+```sh
+uv run --locked python -m worker
+```
+
+On a fresh database seeded with `seed-demo`, the two notifications above print:
+
+```json
+{"event_id": "EVT-901", "status": "processed", "outcome": "inserted", "detail": null}
+{"event_id": "EVT-902", "status": "processed", "outcome": "duplicate", "detail": null}
+```
+
+Running the worker again prints nothing. `PAY-731` has one row of 12,500 centavos. Add `--watch` to keep polling. The [worker](worker.py) claims one event at a time and re-fetches the payment from the ERP before writing. A worker that stops mid-task leaves a lease that expires after 30 seconds. [Claiming, verification and atomic completion](docs/adr/0004-inbox-worker.md).
+
+| Situation | Event status | Ledger |
+| --- | --- | --- |
+| ERP confirms the event | `processed` · `inserted` or `duplicate` | One row per `payment_id` |
+| ERP has different invoice, amount or currency | `needs_review` | Unchanged |
+| ERP has no record of the payment | `needs_review` | Unchanged |
+| Ledger rejects it (unknown invoice, overpayment, payment ID conflict) | `needs_review` | Unchanged |
+| ERP unavailable or timing out | Stays `pending`, retried after the lease | Unchanged |
+
+Events marked `needs_review` are not retried. Bounded retries and audited manual replay are [planned](https://github.com/jerbss/finops-copilot/issues/12).
 
 ## Quality checks
 
