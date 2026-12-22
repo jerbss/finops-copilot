@@ -31,14 +31,17 @@ def test_migration_round_trip(db: sa.Engine, migration_config: MigrationConfig) 
         assert expected <= set(sa.inspect(conn).get_table_names())
 
 
-def test_demo_seed_is_repeatable_and_does_not_pay_invoice(db: sa.Engine) -> None:
+def test_demo_seed_is_repeatable_and_does_not_pay_invoices(db: sa.Engine) -> None:
     with db.begin() as conn:
         ledger.seed_demo(conn)
         ledger.seed_demo(conn)
         assert (
             conn.scalar(sa.select(sa.func.count()).select_from(ledger.customers)) == 1
         )
-        assert conn.scalar(sa.select(ledger.invoices.c.total_minor)) == 12500
+        totals = conn.execute(
+            sa.select(ledger.invoices.c.invoice_id, ledger.invoices.c.total_minor)
+        ).all()
+        assert dict(totals) == {"INV-1042": 12500, "INV-1043": 30000, "INV-1044": 8000}
         assert conn.scalar(sa.select(sa.func.count()).select_from(ledger.payments)) == 0
 
 

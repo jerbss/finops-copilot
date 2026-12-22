@@ -150,8 +150,39 @@ inbox_replays = sa.Table(
 )
 
 
+# One row per reconciliation scan, so operators can see when the ledger was last
+# compared with the ERP and what the comparison found.
+reconciliation_runs = sa.Table(
+    "reconciliation_runs",
+    metadata,
+    sa.Column("run_id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column(
+        "started_at",
+        sa.DateTime(timezone=True),
+        nullable=False,
+        server_default=sa.func.now(),
+    ),
+    sa.Column("finished_at", sa.DateTime(timezone=True)),
+    sa.Column("status", sa.Text, nullable=False, server_default="running"),
+    *(
+        sa.Column(name, sa.Integer, nullable=False, server_default="0")
+        for name in ("scanned", "inserted", "duplicate", "conflict", "rejected")
+    ),
+    sa.Column("unknown_to_erp", sa.Integer),
+    sa.Column("error", sa.Text),
+    sa.CheckConstraint(
+        "status IN ('running', 'completed', 'failed')", name="reconciliation_status"
+    ),
+)
+
+
+# Synthetic invoices matching the ERP simulator. INV-1099 is deliberately absent
+# so reconciliation can show a payment for an invoice FinOps does not know.
+DEMO_INVOICES = {"INV-1042": 12500, "INV-1043": 30000, "INV-1044": 8000}
+
+
 def seed_demo(conn: sa.Connection) -> None:
-    """Provision the synthetic invoice without changing existing records."""
+    """Provision synthetic invoices without changing existing records."""
     conn.execute(
         insert(customers)
         .values(customer_id="CUS-1", name="Aurora Demo")
@@ -160,13 +191,26 @@ def seed_demo(conn: sa.Connection) -> None:
     conn.execute(
         insert(invoices)
         .values(
-            invoice_id="INV-1042",
-            customer_id="CUS-1",
-            total_minor=12500,
-            currency="BRL",
+            [
+                {
+                    "invoice_id": invoice_id,
+                    "customer_id": "CUS-1",
+                    "total_minor": total,
+                    "currency": "BRL",
+                }
+                for invoice_id, total in DEMO_INVOICES.items()
+            ]
         )
         .on_conflict_do_nothing()
     )
+
+
+class PaymentConflict(ValueError):
+    """A payment ID is already recorded with different details."""
+
+
+class PaymentRejected(ValueError):
+    """The ledger cannot accept this payment (unknown invoice, overpayment)."""
 
 
 @dataclass(frozen=True)
@@ -184,7 +228,7 @@ def record_payment(conn: sa.Connection, payment: Payment) -> ImportResult:
         .with_for_update()
     ).scalar_one_or_none()
     if total is None:
-        raise ValueError("Unknown invoice: sync invoice data first")
+        raise PaymentRejected("Unknown invoice: sync invoice data first")
     paid = conn.scalar(
         sa.select(sa.func.sum(payments.c.amount_minor)).where(
             payments.c.invoice_id == payment.invoice_id
@@ -199,7 +243,7 @@ def record_payment(conn: sa.Connection, payment: Payment) -> ImportResult:
             )
         )
         if existing is None:
-            raise ValueError("Payment exceeds outstanding balance")
+            raise PaymentRejected("Payment exceeds outstanding balance")
     added = conn.scalar(
         insert(payments)
         .values(**payment.model_dump())
@@ -217,6 +261,6 @@ def record_payment(conn: sa.Connection, payment: Payment) -> ImportResult:
             payment.amount_minor,
             payment.currency,
         ):
-            raise ValueError("Payment ID conflict: original data preserved")
+            raise PaymentConflict("Payment ID conflict: original data preserved")
         return ImportResult("duplicate", balance)
     return ImportResult("inserted", balance - payment.amount_minor)

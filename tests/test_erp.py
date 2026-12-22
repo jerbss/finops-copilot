@@ -49,3 +49,17 @@ def test_simulated_timeout_delays_the_response(monkeypatch: pytest.MonkeyPatch) 
 )
 def test_outage_request_is_validated(body: dict[str, object]) -> None:
     assert client.post("/simulate/outage", json=body).status_code == 422
+
+
+def test_payments_are_listed_in_pages_with_a_cursor() -> None:
+    first = client.get("/payments", params={"limit": 2}).json()
+    assert [p["payment_id"] for p in first["items"]] == ["PAY-731", "PAY-740"]
+    assert first["next_cursor"] == "PAY-740"
+    rest = client.get("/payments", params={"after": "PAY-740", "limit": 50}).json()
+    assert [p["payment_id"] for p in rest["items"]] == ["PAY-741", "PAY-750", "PAY-760"]
+    assert rest["next_cursor"] is None
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 101}, {"after": "740"}])
+def test_invalid_page_requests_are_rejected(params: dict[str, str | int]) -> None:
+    assert client.get("/payments", params=params).status_code == 422
