@@ -42,7 +42,7 @@ jobs:
       - name: Start isolated PostgreSQL
         run: |
           umask 077
-          printf 'FINOPS_DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env
+          uv run --locked python -m init_env
           docker compose up -d --wait --wait-timeout 90 db
       - name: Verify database migrations
         run: |

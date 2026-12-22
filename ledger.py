@@ -7,7 +7,7 @@ from typing import Literal
 
 import sqlalchemy as sa
 from dotenv import load_dotenv
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import JSONB, insert
 
 from erp_client import Payment
 
@@ -68,6 +68,28 @@ payments = sa.Table(
     sa.CheckConstraint("payment_id ~ '^PAY-[0-9]+$'", name="payment_id_format"),
     sa.CheckConstraint("amount_minor > 0", name="payment_positive"),
     sa.CheckConstraint("currency = 'BRL'", name="payment_brl"),
+)
+
+# One row per delivered notification. Receipt is separate from applying the
+# payment: two events may describe the same payment_id (ADR 0001).
+inbox_events = sa.Table(
+    "inbox_events",
+    metadata,
+    sa.Column("event_id", sa.Text, primary_key=True),
+    sa.Column("event_type", sa.Text, nullable=False),
+    sa.Column("payment_id", sa.Text, nullable=False, index=True),
+    sa.Column("payload", JSONB, nullable=False),
+    sa.Column(
+        "received_at",
+        sa.DateTime(timezone=True),
+        nullable=False,
+        server_default=sa.func.now(),
+    ),
+    sa.CheckConstraint("event_id ~ '^EVT-[0-9]+$'", name="inbox_event_id_format"),
+    sa.CheckConstraint(
+        "event_type = 'payment.received.v1'", name="inbox_event_type_supported"
+    ),
+    sa.CheckConstraint("payment_id ~ '^PAY-[0-9]+$'", name="inbox_payment_id_format"),
 )
 
 
