@@ -15,7 +15,7 @@ from erp_client import fetch_payment
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("seed-demo", help="Create the sample customer and invoice")
+    commands.add_parser("seed-demo", help="Create the sample customer and invoices")
     lookup = commands.add_parser("import", help="Fetch and persist one payment")
     lookup.add_argument("payment_id")
     lookup.add_argument("--port", type=int, default=8765)
@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "seed-demo":
             with engine.begin() as conn:
                 ledger.seed_demo(conn)
-            print("Demo invoice INV-1042 is present")
+            print("Demo invoices INV-1042, INV-1043 and INV-1044 are present")
             return 0
         if not 1 <= args.port <= 65535:
             parser.error("Invalid ERP port")

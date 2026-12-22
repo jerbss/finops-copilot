@@ -98,3 +98,42 @@ def test_transport_failure_is_not_a_missing_payment(
 def test_cli_reports_invalid_input(capsys: pytest.CaptureFixture[str]) -> None:
     assert client.main(["731"]) == 2
     assert "Invalid payment ID" in capsys.readouterr().err
+
+
+def page_api(payload: object, status: int = 200) -> http.Client:
+    def handle(request: http.Request) -> http.Response:
+        assert request.url.path == "/payments"
+        return http.Response(status, json=payload)
+
+    return http.Client(base_url="http://erp.test", transport=http.MockTransport(handle))
+
+
+def test_list_payments_returns_a_validated_page() -> None:
+    with page_api({"items": [PAYMENT], "next_cursor": "PAY-731"}) as api:
+        page = client.list_payments(api, after=None, limit=1)
+    assert [p.payment_id for p in page.items] == ["PAY-731"]
+    assert page.next_cursor == "PAY-731"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"items": [PAYMENT], "next_cursor": "PAY-999"},
+        {"items": [], "next_cursor": "PAY-731"},
+        {"items": [{**PAYMENT, "amount_minor": 0}], "next_cursor": None},
+        {"items": [PAYMENT, PAYMENT], "next_cursor": None},
+        {"items": [PAYMENT]},
+    ],
+    ids=["cursor-mismatch", "empty-with-cursor", "bad-item", "over-limit", "no-cursor"],
+)
+def test_inconsistent_pages_are_rejected(payload: object) -> None:
+    with page_api(payload) as api, pytest.raises(client.ERPError, match="Invalid ERP"):
+        client.list_payments(api, after=None, limit=1)
+
+
+def test_page_after_cursor_must_advance() -> None:
+    with (
+        page_api({"items": [PAYMENT], "next_cursor": None}) as api,
+        pytest.raises(client.ERPError, match="Invalid ERP"),
+    ):
+        client.list_payments(api, after="PAY-731", limit=10)

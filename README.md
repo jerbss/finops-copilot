@@ -4,7 +4,19 @@
 
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
-**Working today:** a simulated ERP sends signed payment webhooks; FinOps stores each one durably, verifies it against the ERP and applies it to a PostgreSQL ledger without double-counting. ERP outages are retried with backoff; exhausted events are dead-lettered and can be replayed with an audited reason. [Send a signed notification](#receive-a-signed-payment-notification), [apply it](#apply-pending-events-to-the-ledger) and [break the ERP on purpose](#recover-from-an-erp-outage). Reconciliation and the AI assistant are not implemented yet.
+**v0.1.0 — reliable ERP integration.** A simulated ERP sends signed payment webhooks. FinOps stores each one durably, verifies it against the ERP and applies it to a PostgreSQL ledger without double-counting. Outages are retried with backoff, exhausted events can be replayed with an audited reason, and a reconciliation scan recovers payments whose webhook never arrived. **[Run the whole scenario in one command](#run-the-v010-scenario)** · [recorded results](docs/demo-v0.1.0.md). The AI assistant is the next milestone.
+
+## Run the v0.1.0 scenario
+
+With Docker running and [`uv`](https://docs.astral.sh/uv/) installed, from the repository root:
+
+```sh
+uv run --locked python -m init_env
+docker compose up -d --wait db
+uv run --locked python -m demo
+```
+
+The demo creates a temporary PostgreSQL schema, starts the ERP simulator and webhook receiver on free local ports, and runs three situations: the same payment notified twice, an ERP outage during processing, and two payments whose webhooks were never sent. It prints each observed result and drops the schema. [Output recorded for v0.1.0](docs/demo-v0.1.0.md). The sections below run each piece by hand.
 
 ## Run the simulator
 
@@ -53,7 +65,7 @@ uv run --locked python -m sync_payment import PAY-731
 uv run --locked python -m sync_payment import PAY-731
 ```
 
-On a fresh database the seed creates a customer and an open invoice, not a payment. The first import reports `inserted`, the next `duplicate`. Both report `balance_minor: 0`. Verify the actual number of rows, not just the balance:
+On a fresh database the seed creates a customer and three open invoices (`INV-1042`, `INV-1043`, `INV-1044`), not payments. The first import reports `inserted`, the next `duplicate`. Both report `balance_minor: 0`. Verify the actual number of rows, not just the balance:
 
 ```sh
 docker compose exec -T db psql -U finops -d finops -c "SELECT payment_id, count(*), sum(amount_minor) FROM payments WHERE payment_id = 'PAY-731' GROUP BY payment_id;"
@@ -150,6 +162,26 @@ uv run --locked python -m replay requeue EVT-902 --actor your-name --reason "ERP
 ```
 
 `list` shows `dead` and `needs_review` events with their last error. `requeue` returns one of them to `pending` and resets its attempts. Every request, granted or refused, is written to the append-only `inbox_replays` table with the actor, reason and previous state. Names not in `FINOPS_OPERATORS` are refused (exit code `2`), and processed events cannot be requeued. Replaying an event for a payment already in the ledger yields `duplicate`, not a second payment. [Retry policy and replay trade-offs](docs/adr/0005-retries-and-replay.md).
+
+## Reconcile against the ERP
+
+Webhooks can be lost entirely. With the ERP simulator running and the demo invoices seeded:
+
+```sh
+uv run --locked python -m reconcile
+```
+
+The [reconciler](reconcile.py) reads every ERP payment page by page (`GET /payments?after=…&limit=…`) and applies each one through the same idempotent ledger. It prints one line per finding that is not a duplicate, then a summary. Against the simulator's data on a ledger that already holds `PAY-731`, the observed output was:
+
+```json
+{"payment_id": "PAY-740", "result": "inserted", "detail": null}
+{"payment_id": "PAY-741", "result": "inserted", "detail": null}
+{"payment_id": "PAY-750", "result": "inserted", "detail": null}
+{"payment_id": "PAY-760", "result": "rejected", "detail": "Unknown invoice: sync invoice data first"}
+{"run_id": 5, "status": "completed", "scanned": 5, "inserted": 3, "duplicate": 1, "conflict": 0, "rejected": 1, "unknown_to_erp": [], "error": null}
+```
+
+A second run reports `inserted: 0, duplicate: 4`. `PAY-760` belongs to an invoice FinOps does not have, so it is rejected instead of creating one. Conflicting payment IDs are reported, never overwritten. Local payments the ERP does not list appear in `unknown_to_erp` (only after a complete scan). If the ERP fails mid-scan, the run is recorded as `failed` with exit code `1`; payments already applied stay applied, and the next run picks up the rest. Every run is stored in `reconciliation_runs`, so scheduling it periodically (cron, Task Scheduler) leaves an audit of when the ledger last matched the ERP. [Why a full idempotent scan](docs/adr/0006-reconciliation.md).
 
 ## Quality checks
 
