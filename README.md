@@ -229,11 +229,11 @@ This checks the shape of each message. It does not test database behavior or pro
 
 ## Roadmap
 
-These are **release targets**, not shipped versions. Each milestone links to its live GitHub issues. A release requires the evidence below, not just a closed task list.
+Each milestone links to its GitHub issues. A release requires the evidence below, not just a closed task list. **[v0.1.0 is released](https://github.com/jerbss/finops-copilot/releases/tag/v0.1.0)**; later rows are targets.
 
 | Target | Milestone | What a reviewer should be able to verify |
 | --- | --- | --- |
-| `v0.1.0` | [M1 — Reliable ERP Integration](https://github.com/jerbss/finops-copilot/milestone/1) | Replay two notifications for one payment, recover from an outage and reconcile a missed webhook without double counting. |
+| [`v0.1.0`](https://github.com/jerbss/finops-copilot/releases/tag/v0.1.0) ✓ | [M1 — Reliable ERP Integration](https://github.com/jerbss/finops-copilot/milestone/1?closed=1) | Replay two notifications for one payment, recover from an outage and reconcile a missed webhook without double counting. |
 | `v0.2.0` | [M2 — Policy retrieval with citations](https://github.com/jerbss/finops-copilot/milestone/2) | Verify an answer against a dated policy section, or see an explicit refusal when no evidence applies. |
 | `v0.2.0` | [M3 — Permissioned MCP tools](https://github.com/jerbss/finops-copilot/milestone/3) | Query a disputed invoice from a separate MCP client. Confirm that unauthorized writes are denied. |
 | `v0.2.0` | [M4 — Analyst assistant with LangGraph](https://github.com/jerbss/finops-copilot/milestone/4) | Trace a reminder decision to the ledger and policy. Cancel or approve a ticket without creating duplicates. |
