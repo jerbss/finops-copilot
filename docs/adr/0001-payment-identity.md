@@ -1,6 +1,6 @@
 # ADR 0001: Separate event identity from payment identity
 
-**Status:** Proposed for the simulated ERP
+**Status:** Accepted. Payment identity is enforced by the ledger ([#9](https://github.com/jerbss/finops-copilot/pull/9)); event identity by the webhook inbox ([#10](https://github.com/jerbss/finops-copilot/issues/10)). Applying inbox events to the ledger is [#11](https://github.com/jerbss/finops-copilot/issues/11).
 
 ## Context
 

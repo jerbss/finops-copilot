@@ -4,7 +4,7 @@
 
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
-**Working today:** fetch a payment from a simulated ERP and import it into PostgreSQL without double-counting it. [Try the replay demo](#import-the-same-payment-twice) or inspect the [concurrency test](tests/test_ledger.py). Imports are manual. Webhooks, background synchronization and the AI assistant are not implemented yet.
+**Working today:** fetch a payment from a simulated ERP, import it into PostgreSQL without double-counting it, and receive signed payment webhooks into a durable inbox. [Try the replay demo](#import-the-same-payment-twice) or [send a signed notification](#receive-a-signed-payment-notification). Webhook events are stored but not yet applied to the ledger. Background processing, failure recovery and the AI assistant are not implemented yet.
 
 ## Run the simulator
 
@@ -37,11 +37,13 @@ Only successful lookups write to stdout. Timeouts, unexpected HTTP responses and
 
 ## Import the same payment twice
 
-Keep the ERP running. From a second terminal at the repository root, start a local PostgreSQL 17 database with Docker Compose. On first setup only, generate a password for this demo in the ignored `.env` file. The command refuses to overwrite an existing file. Keep it for the lifetime of the volume.
+Keep the ERP running. From a second terminal at the repository root, create the local secrets once. The command writes missing values to the ignored `.env` file and never overwrites existing ones; keep the database password for the lifetime of the volume.
 
 ```sh
-uv run --locked python -c "from pathlib import Path; import secrets; Path('.env').open('x').write('FINOPS_DB_PASSWORD='+secrets.token_hex(24)+chr(10))"
+uv run --locked python -m init_env
 ```
+
+Then start a local PostgreSQL 17 database with Docker Compose:
 
 ```sh
 docker compose up -d --wait db
@@ -61,6 +63,40 @@ Expect one row for `PAY-731` totaling 12,500 centavos. `docker compose stop db` 
 
 A repeated payment ID with different data is a conflict, not a correction. The import also rejects missing invoices and overpayments. [How the ledger handles concurrent writes](docs/adr/0002-ledger.md).
 
+## Receive a signed payment notification
+
+With PostgreSQL running and migrations applied, start the webhook receiver:
+
+```sh
+uv run --locked uvicorn webhooks:app_from_env --factory --host 127.0.0.1 --port 8766
+```
+
+In another terminal, deliver the [first notification](examples/payment-received.json) twice, then the [second notification](examples/payment-renotified.json) for the same payment:
+
+```sh
+uv run --locked python -m send_webhook examples/payment-received.json
+uv run --locked python -m send_webhook examples/payment-received.json
+uv run --locked python -m send_webhook examples/payment-renotified.json
+```
+
+Expect `202 accepted`, `200 duplicate`, then `202 accepted`. Two events are now pending in the inbox, both for `PAY-731`; the ledger is unchanged until a worker applies them.
+
+```sh
+docker compose exec -T db psql -U finops -d finops -c "SELECT event_id, payment_id, received_at FROM inbox_events ORDER BY event_id;"
+```
+
+The [receiver](webhooks.py) authenticates before parsing and commits before acknowledging. [Why HMAC over the raw body](docs/adr/0003-webhook-authentication.md).
+
+| Request | Response | Stored |
+| --- | --- | --- |
+| New, correctly signed event | `202 accepted` | One pending event |
+| Same event ID and content again | `200 duplicate` | Nothing new |
+| Same event ID, different content | `409` | Original preserved |
+| Missing or wrong signature, or timestamp more than 5 minutes off | `401` | Nothing |
+| Signed but invalid event (amount, currency, extra fields) | `422` | Nothing |
+| Body over 16 KiB | `413` | Nothing |
+| Database unavailable | `503` with `Retry-After` | Nothing; the sender should retry |
+
 ## Quality checks
 
 [CI](.github/workflows/ci.yml) runs on every pull request and push to `main` with Python 3.13 and 3.14. To run the same checks locally with your selected Python version:
@@ -73,7 +109,7 @@ uv run --locked mypy --strict .
 uv run --locked python -m pytest -q
 ```
 
-Without `FINOPS_TEST_DB=1`, the PostgreSQL tests are skipped. For the full suite, start the database as above, then set `export FINOPS_TEST_DB=1` (Bash) or `$env:FINOPS_TEST_DB = '1'` (PowerShell) and run `uv run --locked python -m pytest -q`. Each database test migrates and removes a private schema. CI also runs `uv run --locked alembic check` to detect schema drift.
+Without `FINOPS_TEST_DB=1`, the PostgreSQL tests are skipped; signature and validation tests still run. For the full suite, start the database as above, then set `export FINOPS_TEST_DB=1` (Bash) or `$env:FINOPS_TEST_DB = '1'` (PowerShell) and run `uv run --locked python -m pytest -q`. Each database test migrates and removes a private schema. CI also runs `uv run --locked alembic check` to detect schema drift.
 
 ## Should we send a reminder?
 
