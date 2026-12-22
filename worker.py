@@ -2,11 +2,13 @@
 
 Each event is claimed with a short lease, verified against the ERP outside any
 database transaction, then applied and marked complete in a single transaction.
-See docs/adr/0004-inbox-worker.md.
+Transient ERP failures are retried with bounded exponential backoff; exhausted
+events are dead-lettered. See docs/adr/0004-inbox-worker.md and 0005.
 """
 
 import argparse
 import json
+import random
 import sys
 import time
 import uuid
@@ -29,18 +31,35 @@ Fetch = Callable[[str], Payment]
 
 
 @dataclass(frozen=True)
+class RetryPolicy:
+    max_attempts: int = 5
+    base_seconds: float = 2.0
+    cap_seconds: float = 300.0
+
+    def delay(self, attempt: int, rng: Callable[[], float] = random.random) -> float:
+        """Exponential backoff with equal jitter: half to all of the capped step."""
+        step = min(self.cap_seconds, self.base_seconds * 2 ** min(attempt - 1, 30))
+        return step / 2 + step / 2 * rng()
+
+
+DEFAULT_POLICY = RetryPolicy()
+
+
+@dataclass(frozen=True)
 class Claim:
     event_id: str
     token: uuid.UUID
     payment: Payment
+    attempts: int
 
 
 @dataclass(frozen=True)
 class Result:
     event_id: str
-    status: Literal["processed", "needs_review", "deferred", "lost_claim"]
+    status: Literal["processed", "needs_review", "deferred", "dead", "lost_claim"]
     outcome: Literal["inserted", "duplicate"] | None = None
     detail: str | None = None
+    attempts: int | None = None
 
 
 def _lease(seconds: float) -> sa.ColumnElement[datetime]:
@@ -48,14 +67,21 @@ def _lease(seconds: float) -> sa.ColumnElement[datetime]:
 
 
 def claim_next(engine: sa.Engine, lease_seconds: float = LEASE_SECONDS) -> Claim | None:
-    """Lease the oldest pending event no other worker holds. Commits the lease."""
+    """Lease the oldest due event no other worker holds. Commits the lease.
+
+    Every claim counts as an attempt, so a worker that crashes repeatedly on the
+    same event eventually dead-letters it instead of looping forever.
+    """
     token = uuid.uuid4()
-    available = sa.or_(
+    unleased = sa.or_(
         events.c.claimed_until.is_(None), events.c.claimed_until < sa.func.now()
+    )
+    due = sa.or_(
+        events.c.next_attempt_at.is_(None), events.c.next_attempt_at <= sa.func.now()
     )
     oldest = (
         sa.select(events.c.event_id)
-        .where(events.c.status == "pending", available)
+        .where(events.c.status == "pending", unleased, due)
         .order_by(events.c.received_at, events.c.event_id)
         .limit(1)
         .with_for_update(skip_locked=True)
@@ -65,13 +91,17 @@ def claim_next(engine: sa.Engine, lease_seconds: float = LEASE_SECONDS) -> Claim
         row = conn.execute(
             sa.update(events)
             .where(events.c.event_id == oldest)
-            .values(claim_token=token, claimed_until=_lease(lease_seconds))
-            .returning(events.c.event_id, events.c.payload)
+            .values(
+                claim_token=token,
+                claimed_until=_lease(lease_seconds),
+                attempts=events.c.attempts + 1,
+            )
+            .returning(events.c.event_id, events.c.payload, events.c.attempts)
         ).one_or_none()
     if row is None:
         return None
     payload = {key: row.payload[key] for key in Payment.model_fields}
-    return Claim(row.event_id, token, Payment.model_validate(payload))
+    return Claim(row.event_id, token, Payment.model_validate(payload), row.attempts)
 
 
 def _finish(
@@ -113,7 +143,7 @@ def complete(
             .with_for_update()
         )
         if owned is None:
-            return Result(claim.event_id, "lost_claim")
+            return Result(claim.event_id, "lost_claim", attempts=claim.attempts)
         outcome: Literal["inserted", "duplicate"] | None = None
         if payment is not None:
             try:
@@ -123,38 +153,61 @@ def complete(
                 review = str(exc)
         _finish(conn, claim, outcome, review)
     if outcome is None:
-        return Result(claim.event_id, "needs_review", detail=review)
-    return Result(claim.event_id, "processed", outcome=outcome)
+        return Result(
+            claim.event_id, "needs_review", detail=review, attempts=claim.attempts
+        )
+    return Result(claim.event_id, "processed", outcome=outcome, attempts=claim.attempts)
 
 
-def defer(engine: sa.Engine, claim: Claim, detail: str, delay: float) -> Result:
-    """Keep the event pending but unclaimable until the delay passes."""
+def retry_later(
+    engine: sa.Engine, claim: Claim, error: str, policy: RetryPolicy
+) -> Result:
+    """Schedule another attempt with backoff, or dead-letter when attempts run out."""
+    values: dict[str, object] = {"last_error": error}
+    status: Literal["deferred", "dead"]
+    if claim.attempts >= policy.max_attempts:
+        detail = f"Gave up after {claim.attempts} attempts: {error}"
+        values |= {"status": "dead", "detail": detail, "processed_at": sa.func.now()}
+        status = "dead"
+    else:
+        detail = error
+        values["next_attempt_at"] = _lease(policy.delay(claim.attempts))
+        status = "deferred"
     with engine.begin() as conn:
-        conn.execute(
+        released = conn.execute(
             sa.update(events)
             .where(
-                events.c.event_id == claim.event_id, events.c.claim_token == claim.token
+                events.c.event_id == claim.event_id,
+                events.c.claim_token == claim.token,
+                events.c.status == "pending",
             )
-            .values(claim_token=None, claimed_until=_lease(delay))
-        )
-    return Result(claim.event_id, "deferred", detail=detail)
+            .values(claim_token=None, claimed_until=None, **values)
+            .returning(events.c.event_id)
+        ).first()
+    if released is None:
+        return Result(claim.event_id, "lost_claim", attempts=claim.attempts)
+    return Result(claim.event_id, status, detail=detail, attempts=claim.attempts)
 
 
 def process_next(
-    engine: sa.Engine, fetch: Fetch, lease_seconds: float = LEASE_SECONDS
+    engine: sa.Engine,
+    fetch: Fetch,
+    lease_seconds: float = LEASE_SECONDS,
+    policy: RetryPolicy = DEFAULT_POLICY,
 ) -> Result | None:
     claim = claim_next(engine, lease_seconds)
     if claim is None:
         return None
+    if claim.attempts > policy.max_attempts:
+        return retry_later(engine, claim, "previous attempts did not finish", policy)
     event = claim.payment
     try:
         record = fetch(event.payment_id)
     except PaymentNotFound:
-        return complete(
-            engine, claim, review=f"ERP has no record of {event.payment_id}"
-        )
+        review = f"ERP has no record of {event.payment_id}"
+        return complete(engine, claim, review=review)
     except ERPError as exc:
-        return defer(engine, claim, str(exc), lease_seconds)
+        return retry_later(engine, claim, str(exc), policy)
     differs = [f for f in COMPARED_FIELDS if getattr(record, f) != getattr(event, f)]
     if differs:
         detail = "Event differs from ERP record: " + ", ".join(differs)
@@ -163,11 +216,14 @@ def process_next(
 
 
 def drain(
-    engine: sa.Engine, fetch: Fetch, lease_seconds: float = LEASE_SECONDS
+    engine: sa.Engine,
+    fetch: Fetch,
+    lease_seconds: float = LEASE_SECONDS,
+    policy: RetryPolicy = DEFAULT_POLICY,
 ) -> list[Result]:
-    """Process events until none is available to this worker."""
+    """Process events until none is due and available to this worker."""
     results = []
-    while (result := process_next(engine, fetch, lease_seconds)) is not None:
+    while (result := process_next(engine, fetch, lease_seconds, policy)) is not None:
         results.append(result)
     return results
 
@@ -178,18 +234,26 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lease", type=float, default=LEASE_SECONDS)
     parser.add_argument("--watch", action="store_true", help="Keep polling for events")
     parser.add_argument("--interval", type=float, default=2.0)
+    parser.add_argument("--max-attempts", type=int, default=DEFAULT_POLICY.max_attempts)
+    parser.add_argument(
+        "--backoff", type=float, default=DEFAULT_POLICY.base_seconds, help="Seconds"
+    )
     args = parser.parse_args(argv)
-    if not 1 <= args.erp_port <= 65535 or args.lease <= 0 or args.interval <= 0:
-        parser.error("Port, lease and interval must be positive")
+    numbers = (args.lease, args.interval, args.max_attempts, args.backoff)
+    if not 1 <= args.erp_port <= 65535 or min(numbers) <= 0:
+        parser.error("Port, lease, interval, attempts and backoff must be positive")
+    policy = RetryPolicy(max_attempts=args.max_attempts, base_seconds=args.backoff)
     try:
         engine = ledger.database()
         with http.Client(
             base_url=f"http://127.0.0.1:{args.erp_port}", trust_env=False
         ) as api:
+
+            def fetch(payment_id: str) -> Payment:
+                return fetch_payment(api, payment_id)
+
             while True:
-                for result in drain(
-                    engine, lambda pid: fetch_payment(api, pid), args.lease
-                ):
+                for result in drain(engine, fetch, args.lease, policy):
                     print(json.dumps(asdict(result)), flush=True)
                 if not args.watch:
                     return 0

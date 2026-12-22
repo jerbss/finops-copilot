@@ -96,10 +96,16 @@ inbox_events = sa.Table(
     sa.Column("claim_token", UUID(as_uuid=True)),
     sa.Column("claimed_until", sa.DateTime(timezone=True)),
     sa.Column("processed_at", sa.DateTime(timezone=True)),
+    # Retry state (ADR 0005). attempts counts claims, including crashed ones.
+    sa.Column("attempts", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("next_attempt_at", sa.DateTime(timezone=True)),
+    sa.Column("last_error", sa.Text),
     sa.CheckConstraint("payment_id ~ '^PAY-[0-9]+$'", name="inbox_payment_id_format"),
     sa.CheckConstraint(
-        "status IN ('pending', 'processed', 'needs_review')", name="inbox_status_known"
+        "status IN ('pending', 'processed', 'needs_review', 'dead')",
+        name="inbox_status_known",
     ),
+    sa.CheckConstraint("attempts >= 0", name="inbox_attempts_non_negative"),
     sa.CheckConstraint(
         "(status = 'processed') = (outcome IS NOT NULL)"
         " AND (outcome IS NULL OR outcome IN ('inserted', 'duplicate'))",
@@ -110,6 +116,36 @@ inbox_events = sa.Table(
         "received_at",
         "event_id",
         postgresql_where=sa.text("status = 'pending'"),
+    ),
+)
+
+
+# Append-only record of every manual replay request, granted or refused.
+inbox_replays = sa.Table(
+    "inbox_replays",
+    metadata,
+    sa.Column("replay_id", sa.BigInteger, sa.Identity(), primary_key=True),
+    sa.Column(
+        "event_id", sa.ForeignKey("inbox_events.event_id"), nullable=False, index=True
+    ),
+    sa.Column("actor", sa.Text, nullable=False),
+    sa.Column("reason", sa.Text, nullable=False),
+    sa.Column("decision", sa.Text, nullable=False),
+    sa.Column("previous_status", sa.Text, nullable=False),
+    sa.Column("previous_attempts", sa.Integer, nullable=False),
+    sa.Column("previous_detail", sa.Text),
+    sa.Column(
+        "requested_at",
+        sa.DateTime(timezone=True),
+        nullable=False,
+        server_default=sa.func.now(),
+    ),
+    sa.CheckConstraint(
+        "decision IN ('requeued', 'refused_unauthorized', 'refused_status')",
+        name="replay_decision_known",
+    ),
+    sa.CheckConstraint(
+        "length(btrim(reason)) BETWEEN 3 AND 500", name="replay_reason_length"
     ),
 )
 
