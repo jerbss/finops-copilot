@@ -7,7 +7,7 @@ from typing import Literal
 
 import sqlalchemy as sa
 from dotenv import load_dotenv
-from sqlalchemy.dialects.postgresql import JSONB, insert
+from sqlalchemy.dialects.postgresql import JSONB, UUID, insert
 
 from erp_client import Payment
 
@@ -89,7 +89,28 @@ inbox_events = sa.Table(
     sa.CheckConstraint(
         "event_type = 'payment.received.v1'", name="inbox_event_type_supported"
     ),
+    # Processing state, written by the worker (ADR 0004).
+    sa.Column("status", sa.Text, nullable=False, server_default="pending"),
+    sa.Column("outcome", sa.Text),
+    sa.Column("detail", sa.Text),
+    sa.Column("claim_token", UUID(as_uuid=True)),
+    sa.Column("claimed_until", sa.DateTime(timezone=True)),
+    sa.Column("processed_at", sa.DateTime(timezone=True)),
     sa.CheckConstraint("payment_id ~ '^PAY-[0-9]+$'", name="inbox_payment_id_format"),
+    sa.CheckConstraint(
+        "status IN ('pending', 'processed', 'needs_review')", name="inbox_status_known"
+    ),
+    sa.CheckConstraint(
+        "(status = 'processed') = (outcome IS NOT NULL)"
+        " AND (outcome IS NULL OR outcome IN ('inserted', 'duplicate'))",
+        name="inbox_outcome_matches_status",
+    ),
+    sa.Index(
+        "ix_inbox_events_pending",
+        "received_at",
+        "event_id",
+        postgresql_where=sa.text("status = 'pending'"),
+    ),
 )
 
 
