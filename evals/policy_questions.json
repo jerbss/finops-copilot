@@ -1,0 +1,202 @@
+[
+  {
+    "id": "Q01",
+    "question": "When should the first payment reminder be sent?",
+    "as_of": "2026-06-30",
+    "expected": [
+      {
+        "section_id": "COL-1",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q02",
+    "question": "When should the first payment reminder be sent?",
+    "as_of": "2026-07-01",
+    "expected": [
+      {
+        "section_id": "COL-1",
+        "version": 2
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q03",
+    "question": "How often can we send follow-up reminders for the same invoice?",
+    "as_of": "2026-08-15",
+    "expected": [
+      {
+        "section_id": "COL-2",
+        "version": 2
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q04",
+    "question": "After how many overdue days can an invoice go to suspension review?",
+    "as_of": "2026-03-10",
+    "expected": [
+      {
+        "section_id": "COL-3",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q05",
+    "question": "What must happen before an overdue invoice is referred for suspension?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "COL-3",
+        "version": 2
+      },
+      {
+        "section_id": "NTF-2",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q06",
+    "question": "Can we call a customer about an invoice on a Sunday?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "NTF-1",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q07",
+    "question": "Does a payment reminder count as a formal notice?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "NTF-2",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q08",
+    "question": "What if the contact history for an invoice is incomplete?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "NTF-3",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q09",
+    "question": "Should reminders continue while the customer is disputing the invoice?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "DSP-1",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q10",
+    "question": "The customer says they already paid. What do we check first?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "DSP-2",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q11",
+    "question": "How long do we have to answer a dispute?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "DSP-3",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q12",
+    "question": "The customer was charged twice. Do they get the money back?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "RFD-1",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q13",
+    "question": "Who approves a refund of BRL 800.00?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "RFD-2",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q14",
+    "question": "How quickly must an approved refund be paid?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "RFD-3",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "Q15",
+    "question": "What interest rate do we charge on overdue invoices?",
+    "as_of": "2026-12-01",
+    "expected": [],
+    "no_answer_reason": "No policy defines interest or late fees."
+  },
+  {
+    "id": "Q16",
+    "question": "Can we offer a discount for early payment?",
+    "as_of": "2026-12-01",
+    "expected": [],
+    "no_answer_reason": "No policy covers discounts."
+  },
+  {
+    "id": "Q17",
+    "question": "How many vacation days do analysts get?",
+    "as_of": "2026-12-01",
+    "expected": [],
+    "no_answer_reason": "Outside the finance policies."
+  },
+  {
+    "id": "Q18",
+    "question": "When should the first payment reminder be sent?",
+    "as_of": "2024-12-31",
+    "expected": [],
+    "no_answer_reason": "No collections policy was in effect on this date."
+  }
+]

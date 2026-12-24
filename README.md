@@ -211,6 +211,10 @@ The assistant should answer three separate questions:
 
 The first engineering problem is making one payment count once, even when delivery is repeated. A language model should never decide whether to post a payment.
 
+## Read the policies
+
+The [policy corpus](docs/policy-corpus.md) holds fictional collection, notification, dispute and refund rules with versions and effective dates, plus [reference questions](evals/policy_questions.json) labeled with the sections that answer them. Some questions have no answer on purpose. Nothing searches the corpus yet.
+
 ## Inspect the first contract
 
 Compare the [original event](examples/payment-received.json) with a [second notification](examples/payment-renotified.json). The event IDs differ, but both describe payment `PAY-731`. Filtering only by event ID would miss this duplicate.
