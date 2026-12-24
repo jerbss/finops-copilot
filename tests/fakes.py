@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 
 from pydantic import BaseModel
 
+from explain import Draft
 from llm import Reply
 from policy_index import DIMENSIONS
 
@@ -51,18 +52,29 @@ class AngleEmbedder:
 
 
 class ScriptedModel:
-    """Returns the plan written for a question. Fails on anything unexpected."""
+    """Returns the plan written for a question, then one fixed draft.
+
+    Without a draft, asking for an explanation fails the test. That proves the
+    facts alone settled the answer.
+    """
 
     name = "scripted"
 
-    def __init__(self, plans: Mapping[str, BaseModel]) -> None:
+    def __init__(
+        self, plans: Mapping[str, BaseModel], draft: BaseModel | None = None
+    ) -> None:
         self.plans = plans
-        self.calls = 0
+        self.draft = draft
+        self.prompts: list[str] = []
 
     def complete[T: BaseModel](
         self, *, system: str, user: str, schema: type[T]
     ) -> Reply[T]:
-        self.calls += 1
-        [plan] = [plan for text, plan in self.plans.items() if text in user]
-        value = schema.model_validate(plan.model_dump())
+        self.prompts.append(user)
+        if schema is Draft:
+            assert self.draft is not None, "The model was asked to explain"
+            found = self.draft
+        else:
+            [found] = [plan for text, plan in self.plans.items() if text in user]
+        value = schema.model_validate(found.model_dump())
         return Reply(value, input_tokens=10, output_tokens=5, seconds=0.0)

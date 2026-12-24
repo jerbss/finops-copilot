@@ -29,6 +29,16 @@ class PolicyError(ValueError):
     """The corpus or its reference questions are inconsistent."""
 
 
+class Limits(BaseModel, strict=True, frozen=True, extra="forbid"):
+    """Numeric conditions stated in a section, in a form code can check."""
+
+    first_reminder_after_days: int | None = None
+    days_between_reminders: int | None = None
+    max_reminders: int | None = None
+    overdue_more_than_days: int | None = None
+    needs_formal_notice: bool = False
+
+
 class _Document(BaseModel, strict=True, frozen=True, extra="forbid"):
     document_id: str = Field(pattern=r"^[A-Z]{3}$")
     topic: str = Field(min_length=1)
@@ -36,6 +46,7 @@ class _Document(BaseModel, strict=True, frozen=True, extra="forbid"):
     version: int = Field(ge=1)
     effective_from: date
     effective_to: date | None = None
+    parameters: dict[str, Limits] = {}
 
 
 class Section(BaseModel, frozen=True):
@@ -48,6 +59,7 @@ class Section(BaseModel, frozen=True):
     effective_from: date
     effective_to: date | None
     source: str
+    limits: Limits = Limits()
 
     def applies_on(self, day: date) -> bool:
         """Both interval ends are inclusive."""
@@ -104,8 +116,12 @@ def _parse(path: Path, source: str) -> list[Section]:
                 effective_from=document.effective_from,
                 effective_to=document.effective_to,
                 source=source,
+                limits=document.parameters.get(section_id, Limits()),
             )
         )
+    unknown = set(document.parameters) - {s.section_id for s in sections}
+    if unknown:
+        raise PolicyError(f"{source}: parameters for missing {min(unknown)}")
     return sections
 
 

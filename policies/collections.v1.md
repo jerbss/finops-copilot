@@ -5,6 +5,17 @@ title = "Collections policy"
 version = 1
 effective_from = 2025-01-01
 effective_to = 2026-06-30
+
+# The same limits as the text, so code can check them. A test compares both.
+[parameters.COL-1]
+first_reminder_after_days = 5
+
+[parameters.COL-2]
+days_between_reminders = 7
+max_reminders = 4
+
+[parameters.COL-3]
+overdue_more_than_days = 45
 +++
 
 ## COL-1 First payment reminder

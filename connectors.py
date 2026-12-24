@@ -1,7 +1,7 @@
 """Connect the assistant to real evidence: MCP tools and the policy index."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from typing import Any
 
@@ -13,6 +13,7 @@ from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy.exc import SQLAlchemyError
 
 from assistant import ToolRefused, ToolUnavailable
+from policy_corpus import in_effect, load_corpus
 from policy_index import Embedder
 from policy_search import IndexNotReady, search
 
@@ -58,8 +59,11 @@ class IndexedPolicies:
         self._load = embedder
         self._embedder: Embedder | None = None
 
-    def find(self, question: str, as_of: date) -> list[dict[str, Any]]:
+    def find(
+        self, question: str, as_of: date, required: Sequence[str]
+    ) -> list[dict[str, Any]]:
         """The closest sections in effect. They may not answer the question."""
+        current = in_effect(load_corpus(), as_of)
         try:
             self._embedder = self._embedder or self._load()
             result = search(
@@ -72,14 +76,18 @@ class IndexedPolicies:
             )
         except (IndexNotReady, SQLAlchemyError, OSError) as exc:
             raise ToolUnavailable("the policy index did not answer") from exc
+        found = [item.section_id for item in result.evidence]
+        wanted = dict.fromkeys([*found, *required])
         return [
             {
-                "section_id": item.section_id,
-                "version": item.version,
-                "heading": item.heading,
-                "text": item.excerpt,
-                "source": item.source,
-                "effective_from": item.effective_from.isoformat(),
+                "section_id": section.section_id,
+                "version": section.version,
+                "heading": section.heading,
+                "text": section.text,
+                "source": section.source,
+                "effective_from": section.effective_from.isoformat(),
+                "limits": section.limits.model_dump(exclude_defaults=True),
             }
-            for item in result.evidence
+            for section_id in wanted
+            if (section := current.get(section_id))
         ]

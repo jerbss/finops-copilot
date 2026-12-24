@@ -13,7 +13,7 @@ Each file in [`policies/`](../policies) is one version of one document. Metadata
 | 2026-06-30 | [v1](../policies/collections.v1.md) | 5 days after the due date |
 | 2026-07-01 | [v2](../policies/collections.v2.md) | 10 days after the due date, only with ERP data synchronized in the last 24 hours |
 
-Both ends of an effective interval are inclusive. A file without `effective_to` is still in effect. To change a rule, close the current file's interval and add a new version. Do not edit a version that has already been in effect: past decisions refer to it.
+Both ends of an effective interval are inclusive. A file without `effective_to` is still in effect. Numeric limits are repeated in the metadata so code can check them; a [test](../tests/test_policies.py) keeps them equal to the text. To change a rule, close the current file's interval and add a new version. Do not edit a version that has already been in effect: past decisions refer to it.
 
 ## Reference questions
 
