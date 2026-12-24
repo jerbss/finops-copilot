@@ -4,7 +4,41 @@
 
 An accounts receivable assistant for finance teams investigating overdue invoices.
 
-**v0.1.0 — reliable ERP integration.** A simulated ERP sends signed payment webhooks. FinOps stores each one durably, verifies it against the ERP and applies it to a PostgreSQL ledger without double-counting. Outages are retried with backoff, exhausted events can be replayed with an audited reason, and a reconciliation scan recovers payments whose webhook never arrived. **[Run the whole scenario in one command](#run-the-v010-scenario)** · [recorded results](docs/demo-v0.1.0.md). The AI assistant is the next milestone.
+**v0.2.0 — an assistant that shows its evidence.** Ask whether a reminder is justified. FinOps checks the invoice, the payments, what was already sent and the policy in effect, then answers with its sources or declines. It can prepare a ticket, but only a person can approve it. **[See a recorded session](docs/demo-v0.2.0.md)** · [run the ledger demo in one command](#run-the-v010-scenario).
+
+Underneath is a PostgreSQL ledger that survives duplicate, late and missing payment notifications from a simulated ERP ([v0.1.0](docs/demo-v0.1.0.md)). All data is fictional.
+
+## Ask the assistant
+
+After the [first setup](#import-the-same-payment-twice), load the cases and policies:
+
+```sh
+uv run --locked alembic upgrade head
+uv run --locked python -m demo_cases
+uv run --locked python -m policy_index
+```
+
+[Choose a model](docs/model-setup.md); a local one needs no API key. With the ERP simulator running, run `python -m reconcile` once. Then start the tools server and leave it open:
+
+```sh
+uv run --locked uvicorn mcp_server:app_from_env --factory --host 127.0.0.1 --port 8770
+```
+
+In another terminal, create your token (shown once) and ask:
+
+```sh
+uv run --locked python -m access issue --name your-name --role analyst --kind person
+uv run --locked python -m ask "Can we send another reminder for INV-1051?"
+uv run --locked python -m ask "Open a ticket for INV-1053: no formal notice is on record." --session ticket
+```
+
+How an answer is built, in this order:
+
+1. The model chooses which kinds of evidence the question needs. [IDs and limits stay in code](docs/adr/0011-assistant.md).
+2. Lookups go through the [MCP server](#let-an-ai-agent-look-things-up) with your own role and customers.
+3. [Facts and numeric limits decide first](docs/adr/0012-explanations.md). The model can be more careful than they are, never less.
+4. An answer that names anything outside the evidence is withheld.
+5. A ticket [waits for your approval](docs/adr/0013-pause-and-borrowed-access.md), even across restarts.
 
 ## Run the v0.1.0 scenario
 
@@ -254,14 +288,14 @@ This checks the shape of each message. It does not test database behavior or pro
 
 ## Roadmap
 
-Each milestone links to its GitHub issues. A release requires the evidence below, not just a closed task list. **[v0.1.0 is released](https://github.com/jerbss/finops-copilot/releases/tag/v0.1.0)**; later rows are targets.
+Each milestone links to its GitHub issues. A release requires the evidence below, not just a closed task list. **[v0.2.0 is released](https://github.com/jerbss/finops-copilot/releases/tag/v0.2.0)**; v1.0.0 rows are targets.
 
 | Target | Milestone | What a reviewer should be able to verify |
 | --- | --- | --- |
 | [`v0.1.0`](https://github.com/jerbss/finops-copilot/releases/tag/v0.1.0) ✓ | [M1 — Reliable ERP Integration](https://github.com/jerbss/finops-copilot/milestone/1?closed=1) | Replay two notifications for one payment, recover from an outage and reconcile a missed webhook without double counting. |
-| `v0.2.0` | [M2 — Policy retrieval with citations](https://github.com/jerbss/finops-copilot/milestone/2) | Verify an answer against a dated policy section, or see an explicit refusal when no evidence applies. |
-| `v0.2.0` | [M3 — Permissioned MCP tools](https://github.com/jerbss/finops-copilot/milestone/3) | Query a disputed invoice from a separate MCP client. Confirm that unauthorized writes are denied. |
-| `v0.2.0` | [M4 — Analyst assistant with LangGraph](https://github.com/jerbss/finops-copilot/milestone/4) | Trace a reminder decision to the ledger and policy. Cancel or approve a ticket without creating duplicates. |
+| [`v0.2.0`](https://github.com/jerbss/finops-copilot/releases/tag/v0.2.0) ✓ | [M2 — Policy retrieval with citations](https://github.com/jerbss/finops-copilot/milestone/2?closed=1) | Verify an answer against a dated policy section, or see an explicit refusal when no evidence applies. |
+| [`v0.2.0`](https://github.com/jerbss/finops-copilot/releases/tag/v0.2.0) ✓ | [M3 — Permissioned MCP tools](https://github.com/jerbss/finops-copilot/milestone/3?closed=1) | Query a disputed invoice from a separate MCP client. Confirm that unauthorized writes are denied. |
+| [`v0.2.0`](https://github.com/jerbss/finops-copilot/releases/tag/v0.2.0) ✓ | [M4 — Analyst assistant with LangGraph](https://github.com/jerbss/finops-copilot/milestone/4?closed=1) | Trace a reminder decision to the ledger and policy. Cancel or approve a ticket without creating duplicates. |
 | `v1.0.0` | [M5 — Evaluation and observability](https://github.com/jerbss/finops-copilot/milestone/5) | Reproduce a 50-case evaluation and inspect redacted traces for failed cases. |
 | `v1.0.0` | [M6 — Analyst workspace](https://github.com/jerbss/finops-copilot/milestone/6) | Investigate the invoice, check sync health and approve a ticket in the browser. |
 | `v1.0.0` | [M7 — Reproducible portfolio release](https://github.com/jerbss/finops-copilot/milestone/7) | Run the demo from a clean checkout and inspect the architecture, evaluation report and limitations. |

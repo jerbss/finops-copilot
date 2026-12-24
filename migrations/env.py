@@ -10,8 +10,15 @@ import policy_index  # noqa: F401
 from ledger import database, metadata
 
 
+def include_name(name: str | None, kind: str, parents: object) -> bool:
+    """LangGraph creates and migrates its own checkpoint tables."""
+    return not (kind == "table" and (name or "").startswith("checkpoint"))
+
+
 def migrate(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=metadata)
+    context.configure(
+        connection=connection, target_metadata=metadata, include_name=include_name
+    )
     with context.begin_transaction():
         context.run_migrations()
 

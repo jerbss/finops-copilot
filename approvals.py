@@ -197,7 +197,7 @@ class ActionService:
                     arguments=arguments,
                     arguments_hash=digest,
                     requested_by=self._me.name,
-                    requested_token=self._me.token_id,
+                    requested_token=self._me.owner_id,
                     status="pending",
                     created_at=now,
                     expires_at=now + REQUEST_LASTS,
@@ -269,7 +269,7 @@ class ActionService:
             ).one_or_none()
             if row is None:
                 raise ApprovalError(f"No request {request_id}")
-            if row.requested_token != self._me.token_id:
+            if row.requested_token != self._me.owner_id:
                 self._check_can_decide(conn, row)
         return _view(row)
 
@@ -331,7 +331,7 @@ class ActionService:
         with self._recording_refusals(request_id, digest), self._engine.begin() as conn:
             self._me.require(action)
             row = self._lock(conn, request_id)
-            if row.requested_token != self._me.token_id:
+            if row.requested_token != self._me.owner_id:
                 raise ApprovalError("This approval belongs to another caller")
             if row.status == "executed":
                 raise ApprovalError(f"This approval was already used: {row.outcome}")

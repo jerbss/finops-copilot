@@ -93,6 +93,29 @@ def _records(*ids: str) -> tuple[Citation, ...]:
     return tuple(Citation(record_id, "record") for record_id in dict.fromkeys(ids))
 
 
+def invoice_line(invoice: Mapping[str, Any]) -> str:
+    """One factual sentence, written by code."""
+    invoice_id, status = invoice["invoice_id"], invoice["status"]
+    recorded = brl(invoice["recorded_outstanding_minor"])
+    line = {
+        "paid": f"{invoice_id} is paid",
+        "open": f"{invoice_id} has {recorded} outstanding and is not overdue",
+        "overdue": f"{invoice_id} has {recorded} outstanding,"
+        f" {invoice['days_overdue']} days overdue",
+        "unconfirmed": f"{invoice_id} has {recorded} recorded as outstanding,"
+        " not confirmed with the ERP",
+    }[status]
+    if dispute := invoice["dispute"]:
+        line += f", with dispute {dispute['dispute_id']} open"
+    return line + "."
+
+
+def ticket_summary(invoice: Mapping[str, Any], question: str) -> str:
+    """What the person will approve: facts from the record and their own words."""
+    summary = f"{invoice_line(invoice)} Request: {question}"
+    return summary if len(summary) <= 500 else summary[:499] + "…"
+
+
 # Decide from facts -----------------------------------------------------------
 
 
