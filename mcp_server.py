@@ -1,8 +1,11 @@
-"""Expose authorized invoice evidence to AI agents and other MCP clients.
+"""Expose authorized invoice evidence and supervised actions over MCP.
 
 Run with: uv run --locked uvicorn mcp_server:app_from_env --factory --port 8770
 Connect to http://127.0.0.1:8770/mcp with an "Authorization: Bearer <token>" header.
-Create a token with: python -m access issue --name you --role analyst
+Create a token with:
+  python -m access issue --name assistant --role analyst --kind agent
+
+No tool approves anything. A person does that outside MCP: python -m approvals
 """
 
 from collections.abc import Callable
@@ -22,15 +25,21 @@ from starlette.concurrency import run_in_threadpool
 
 import access
 import ledger
+from approvals import (
+    ActionRequest,
+    ActionService,
+    ApprovalError,
+    EventReplayed,
+    TicketCreated,
+)
 from case_service import (
     CaseService,
     ContactHistory,
-    CustomerNotFound,
     CustomerView,
     PaymentHistory,
     SyncHealth,
 )
-from invoice_case import InvoiceFacts, InvoiceNotFound
+from invoice_case import InvoiceFacts
 
 RESOURCE = "http://127.0.0.1:8770/mcp"
 Clock = Callable[[], datetime]
@@ -40,7 +49,24 @@ InvoiceId = Annotated[
 CustomerId = Annotated[
     str, Field(pattern=r"^CUS-[0-9]{1,12}$", description="Example: CUS-3")
 ]
+EventId = Annotated[
+    str, Field(pattern=r"^EVT-[0-9]{1,12}$", description="Example: EVT-901")
+]
+RequestId = Annotated[
+    str, Field(pattern=r"^REQ-[0-9a-f]{16}$", description="From a propose tool")
+]
+Summary = Annotated[str, Field(min_length=10, max_length=500)]
+Reason = Annotated[str, Field(min_length=3, max_length=500)]
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+PROPOSAL = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, open_world_hint=False
+)
+WRITE = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=False,
+)
 
 
 class TokenVerifier:
@@ -69,7 +95,7 @@ def _answer[T](lookup: Callable[[], T]) -> T:
     """Expected refusals reach the caller. Anything else stays on the server."""
     try:
         return lookup()
-    except (access.AccessDenied, InvoiceNotFound, CustomerNotFound) as exc:
+    except (access.AccessDenied, ApprovalError, LookupError, ValueError) as exc:
         raise ToolError(str(exc)) from exc
 
 
@@ -81,6 +107,8 @@ def create_app(
         instructions=(
             "Fictional receivables data. A null confirmed_outstanding_minor means the"
             " balance is unknown, not zero and not a debt. Amounts are centavos."
+            " Actions need two steps: propose, wait for a person to approve outside"
+            " MCP, then execute with the request ID and identical arguments."
         ),
         token_verifier=TokenVerifier(engine, clock),
         auth=AuthSettings(
@@ -91,12 +119,18 @@ def create_app(
         log_level="WARNING",
     )
 
-    def service() -> CaseService:
+    def caller() -> access.Principal:
         token = get_access_token()
         principal = access.verify(engine, token.token, clock()) if token else None
         if principal is None:
             raise access.AccessDenied("Access denied: sign in again")
-        return CaseService(engine, principal, clock)
+        return principal
+
+    def service() -> CaseService:
+        return CaseService(engine, caller(), clock)
+
+    def actions() -> ActionService:
+        return ActionService(engine, caller(), clock)
 
     @server.tool(annotations=READ_ONLY)
     def get_customer(customer_id: CustomerId) -> CustomerView:
@@ -126,6 +160,35 @@ def create_app(
     def get_sync_health() -> SyncHealth:
         """When the ledger last matched the ERP, and notifications that failed."""
         return _answer(lambda: service().get_sync_health())
+
+    @server.tool(annotations=PROPOSAL)
+    def propose_ticket(invoice_id: InvoiceId, summary: Summary) -> ActionRequest:
+        """Ask a person to approve an investigation ticket. Creates no ticket."""
+        return _answer(lambda: actions().propose_ticket(invoice_id, summary))
+
+    @server.tool(annotations=PROPOSAL)
+    def propose_event_replay(event_id: EventId, reason: Reason) -> ActionRequest:
+        """Ask an admin to approve retrying a failed notification. Admins only."""
+        return _answer(lambda: actions().propose_replay(event_id, reason))
+
+    @server.tool(annotations=READ_ONLY)
+    def get_request(request_id: RequestId) -> ActionRequest:
+        """Whether a person approved or denied a request, and until when."""
+        return _answer(lambda: actions().get(request_id))
+
+    @server.tool(annotations=WRITE)
+    def create_ticket(
+        request_id: RequestId, invoice_id: InvoiceId, summary: Summary
+    ) -> TicketCreated:
+        """Create the ticket a person approved. Works once, with the same text."""
+        return _answer(lambda: actions().create_ticket(request_id, invoice_id, summary))
+
+    @server.tool(annotations=WRITE)
+    def replay_event(
+        request_id: RequestId, event_id: EventId, reason: Reason
+    ) -> EventReplayed:
+        """Retry the notification an admin approved. Works once."""
+        return _answer(lambda: actions().replay_event(request_id, event_id, reason))
 
     return server.streamable_http_app(stateless_http=True, json_response=True)
 

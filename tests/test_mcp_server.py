@@ -17,13 +17,13 @@ import demo
 import demo_cases
 import ledger
 import mcp_server
+from approvals import ActionService
 
 pytestmark = pytest.mark.skipif(
     os.getenv("FINOPS_TEST_DB") != "1",
     reason="Set FINOPS_TEST_DB=1 for PostgreSQL tests",
 )
 NOW = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
-READS = {"get_customer", "get_invoice", "get_payment_history", "get_sync_health"}
 
 
 @pytest.fixture
@@ -50,6 +50,7 @@ def token(
         db,
         name=f"test-{role}",
         role=role,
+        kind="agent",
         customers=customers,
         now=NOW,
         lifetime=lifetime,
@@ -204,7 +205,9 @@ def test_failed_events_are_hidden_from_viewers(db: sa.Engine, server: str) -> No
     assert health["failed_events"] == []
 
 
-def test_every_tool_is_declared_read_only(db: sa.Engine, server: str) -> None:
+def test_tools_declare_what_they_change_and_none_approves(
+    db: sa.Engine, server: str
+) -> None:
     async def use(client: Client) -> dict[str, bool | None]:
         tools = (await client.list_tools()).tools
         return {
@@ -212,9 +215,57 @@ def test_every_tool_is_declared_read_only(db: sa.Engine, server: str) -> None:
             for t in tools
         }
 
-    declared = connected(server, token(db), use)
-    assert READS | {"get_contact_history"} <= set(declared)
-    assert all(declared[name] for name in READS)
+    assert connected(server, token(db), use) == {
+        "get_customer": True,
+        "get_invoice": True,
+        "get_payment_history": True,
+        "get_contact_history": True,
+        "get_sync_health": True,
+        "get_request": True,
+        "propose_ticket": False,
+        "propose_event_replay": False,
+        "create_ticket": False,
+        "replay_event": False,
+    }
+
+
+def test_agent_creates_a_ticket_only_after_a_person_approves(
+    db: sa.Engine, server: str
+) -> None:
+    agent = token(db)
+    wanted = {"invoice_id": "INV-1052", "summary": "Compare PAY-780 with the ledger."}
+    _, request = call(server, agent, "propose_ticket", **wanted)
+    request_id = request["request_id"]
+    refused, message = call(
+        server, agent, "create_ticket", request_id=request_id, **wanted
+    )
+    assert refused
+    assert "not approved yet" in message
+
+    secret = access.issue(
+        db,
+        name="ana",
+        role="analyst",
+        kind="person",
+        customers=None,
+        now=NOW,
+        lifetime=timedelta(hours=1),
+    )
+    ana = access.verify(db, secret, NOW)
+    assert ana is not None
+    ActionService(db, ana, lambda: NOW).decide(request_id, approve=True)
+    _, shown = call(server, agent, "get_request", request_id=request_id)
+    assert (shown["status"], shown["decided_by"]) == ("approved", "ana")
+    refused, created = call(
+        server, agent, "create_ticket", request_id=request_id, **wanted
+    )
+    assert not refused
+    assert (created["ticket_id"], created["approved_by"]) == ("TKT-1", "ana")
+    refused, message = call(
+        server, agent, "create_ticket", request_id=request_id, **wanted
+    )
+    assert refused
+    assert "already used: TKT-1" in message
 
 
 def test_unexpected_failure_does_not_leak_details(db: sa.Engine, server: str) -> None:
@@ -238,7 +289,10 @@ def test_cli_issues_a_working_token_and_revokes_it(
     db: sa.Engine, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(ledger, "database", lambda: db)
-    assert access.main(["issue", "--name", "ana", "--role", "viewer"]) == 0
+    assert (
+        access.main(["issue", "--name", "ana", "--role", "viewer", "--kind", "person"])
+        == 0
+    )
     secret = capsys.readouterr().out.strip()
     principal = access.verify(db, secret, datetime.now(UTC))
     assert principal is not None

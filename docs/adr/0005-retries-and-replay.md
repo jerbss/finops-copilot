@@ -26,4 +26,4 @@
 
 ## Consequences and limits
 
-The operator list is an allow-list, not authentication: anyone with shell and database access can type an allowed name or edit tables directly. Server-side identity and approvals arrive with [#19](https://github.com/jerbss/finops-copilot/issues/19). `last_error` is kept after a later success as a diagnostic trace. Retry timing relies on the database clock.
+The operator list is an allow-list, not authentication: anyone with shell and database access can type an allowed name or edit tables directly. The MCP path adds identity and approval ([ADR 0010](0010-human-approval.md)). This command remains for local operators. `last_error` is kept after a later success as a diagnostic trace. Retry timing relies on the database clock.

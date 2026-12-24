@@ -198,7 +198,9 @@ If the last reconciliation is more than 24 hours old, the case is `unconfirmed`:
 
 ## Let an AI agent look things up
 
-[`mcp_server.py`](mcp_server.py) offers five read-only tools over the Model Context Protocol: customer, invoice, payment history, contact history and synchronization health. Every call checks the token, its role and the customers it covers. An agent never touches the database. [Try it with a separate client](docs/mcp-walkthrough.md), including the refused calls.
+[`mcp_server.py`](mcp_server.py) offers tools over the Model Context Protocol to read customers, invoices, payments, contacts and synchronization health. Every call checks the token, its role and the customers it covers. An agent never touches the database.
+
+An agent can also propose a ticket or the retry of a failed notification. A person approves the exact request outside MCP, and the approval works once. [Follow a recorded session](docs/mcp-walkthrough.md), including the refused calls.
 
 ## Quality checks
 

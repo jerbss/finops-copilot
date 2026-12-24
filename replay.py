@@ -71,6 +71,21 @@ def requeue(
     operators: frozenset[str],
 ) -> Decision:
     """Return a dead or needs_review event to the queue. Always audited."""
+    with engine.begin() as conn:
+        return requeue_in(
+            conn, event_id, actor=actor, reason=reason, operators=operators
+        )
+
+
+def requeue_in(
+    conn: sa.Connection,
+    event_id: str,
+    *,
+    actor: str,
+    reason: str,
+    operators: frozenset[str],
+) -> Decision:
+    """The same, inside the caller's transaction."""
     reason = reason.strip()
     if not EVENT_ID.fullmatch(event_id):
         raise ValueError("Invalid event ID: expected EVT- followed by digits")
@@ -78,47 +93,46 @@ def requeue(
         raise ValueError("Invalid actor name")
     if not 3 <= len(reason) <= 500:
         raise ValueError("Give a reason between 3 and 500 characters")
-    with engine.begin() as conn:
-        current = conn.execute(
-            sa.select(
-                events.c.status, events.c.attempts, events.c.detail, events.c.last_error
-            )
-            .where(events.c.event_id == event_id)
-            .with_for_update()
-        ).one_or_none()
-        if current is None:
-            raise LookupError(f"No inbox event {event_id}")
-        decision: Decision
-        if actor not in operators:
-            decision = "refused_unauthorized"
-        elif current.status not in REPLAYABLE:
-            decision = "refused_status"
-        else:
-            decision = "requeued"
-            conn.execute(
-                sa.update(events)
-                .where(events.c.event_id == event_id)
-                .values(
-                    status="pending",
-                    attempts=0,
-                    next_attempt_at=None,
-                    claim_token=None,
-                    claimed_until=None,
-                    detail=None,
-                    processed_at=None,
-                )
-            )
+    current = conn.execute(
+        sa.select(
+            events.c.status, events.c.attempts, events.c.detail, events.c.last_error
+        )
+        .where(events.c.event_id == event_id)
+        .with_for_update()
+    ).one_or_none()
+    if current is None:
+        raise LookupError(f"No inbox event {event_id}")
+    decision: Decision
+    if actor not in operators:
+        decision = "refused_unauthorized"
+    elif current.status not in REPLAYABLE:
+        decision = "refused_status"
+    else:
+        decision = "requeued"
         conn.execute(
-            sa.insert(ledger.inbox_replays).values(
-                event_id=event_id,
-                actor=actor,
-                reason=reason,
-                decision=decision,
-                previous_status=current.status,
-                previous_attempts=current.attempts,
-                previous_detail=current.detail or current.last_error,
+            sa.update(events)
+            .where(events.c.event_id == event_id)
+            .values(
+                status="pending",
+                attempts=0,
+                next_attempt_at=None,
+                claim_token=None,
+                claimed_until=None,
+                detail=None,
+                processed_at=None,
             )
         )
+    conn.execute(
+        sa.insert(ledger.inbox_replays).values(
+            event_id=event_id,
+            actor=actor,
+            reason=reason,
+            decision=decision,
+            previous_status=current.status,
+            previous_attempts=current.attempts,
+            previous_detail=current.detail or current.last_error,
+        )
+    )
     return decision
 
 

@@ -1,7 +1,8 @@
 """Who is calling, and what they may do. Tokens for the local MCP server and UI.
 
 Usage:
-  python -m access issue --name ana --role analyst [--customer CUS-3] [--days 30]
+  python -m access issue --name ana --role analyst --kind person [--customer CUS-3]
+  python -m access issue --name assistant --role analyst --kind agent [--days 30]
   python -m access revoke 3
 
 The token is shown once. Only its SHA-256 hash is stored; that is enough because
@@ -24,14 +25,23 @@ from sqlalchemy.exc import SQLAlchemyError
 import ledger
 
 Role = Literal["viewer", "analyst", "admin"]
+# Only a person can approve a write. Programs and AI agents get an agent token.
+Kind = Literal["person", "agent"]
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,38}")
 
 _VIEWER = {"get_customer", "get_invoice", "get_payment_history", "get_sync_health"}
-_ANALYST = _VIEWER | {"get_contact_history", "see_failed_events"}
+_ANALYST = _VIEWER | {
+    "get_contact_history",
+    "see_failed_events",
+    "propose_ticket",
+    "create_ticket",
+    "approve_ticket",
+}
+_ADMIN = _ANALYST | {"propose_event_replay", "replay_event", "approve_event_replay"}
 PERMISSIONS: dict[Role, frozenset[str]] = {
     "viewer": frozenset(_VIEWER),
     "analyst": frozenset(_ANALYST),
-    "admin": frozenset(_ANALYST),
+    "admin": frozenset(_ADMIN),
 }
 
 access_tokens = sa.Table(
@@ -41,6 +51,7 @@ access_tokens = sa.Table(
     sa.Column("token_hash", sa.Text, nullable=False),
     sa.Column("name", sa.Text, nullable=False),
     sa.Column("role", sa.Text, nullable=False),
+    sa.Column("kind", sa.Text, nullable=False),
     # Null covers every customer.
     sa.Column("customers", sa.ARRAY(sa.Text)),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
@@ -49,6 +60,7 @@ access_tokens = sa.Table(
     sa.CheckConstraint(
         "role IN ('viewer', 'analyst', 'admin')", name="token_role_known"
     ),
+    sa.CheckConstraint("kind IN ('person', 'agent')", name="token_kind_known"),
     sa.UniqueConstraint("token_hash", name="token_hash_unique"),
 )
 
@@ -62,6 +74,7 @@ class Principal:
     token_id: int
     name: str
     role: Role
+    kind: Kind
     customers: frozenset[str] | None
     expires_at: datetime
 
@@ -82,6 +95,7 @@ def issue(
     *,
     name: str,
     role: Role,
+    kind: Kind,
     customers: Sequence[str] | None,
     now: datetime,
     lifetime: timedelta,
@@ -100,6 +114,7 @@ def issue(
                 token_hash=_digest(token),
                 name=name,
                 role=role,
+                kind=kind,
                 customers=None if customers is None else sorted(set(customers)),
                 created_at=now,
                 expires_at=now + lifetime,
@@ -121,7 +136,7 @@ def verify(engine: sa.Engine, token: str, now: datetime) -> Principal | None:
     if row is None:
         return None
     scope = None if row.customers is None else frozenset(row.customers)
-    return Principal(row.token_id, row.name, row.role, scope, row.expires_at)
+    return Principal(row.token_id, row.name, row.role, row.kind, scope, row.expires_at)
 
 
 def revoke(engine: sa.Engine, token_id: int, now: datetime) -> bool:
@@ -144,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     new = commands.add_parser("issue", help="Create a token and show it once")
     new.add_argument("--name", required=True)
     new.add_argument("--role", required=True, choices=get_args(Role))
+    new.add_argument("--kind", required=True, choices=get_args(Kind))
     new.add_argument("--customer", action="append", help="Limit to this customer")
     new.add_argument("--days", type=int, default=30)
     old = commands.add_parser("revoke", help="Stop a token from working")
@@ -164,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
             engine,
             name=args.name,
             role=args.role,
+            kind=args.kind,
             customers=args.customer,
             now=now,
             lifetime=timedelta(days=args.days),
