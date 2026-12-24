@@ -27,6 +27,7 @@ import ledger
 Role = Literal["viewer", "analyst", "admin"]
 # Only a person can approve a write. Programs and AI agents get an agent token.
 Kind = Literal["person", "agent"]
+LOAN_LASTS = timedelta(hours=8)
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,38}")
 
 _VIEWER = {"get_customer", "get_invoice", "get_payment_history", "get_sync_health"}
@@ -50,6 +51,8 @@ access_tokens = sa.Table(
     sa.Column("token_id", sa.BigInteger, sa.Identity(), primary_key=True),
     sa.Column("token_hash", sa.Text, nullable=False),
     sa.Column("name", sa.Text, nullable=False),
+    # Set when a person lends access to the assistant. It ends with their token.
+    sa.Column("parent_id", sa.ForeignKey("access_tokens.token_id")),
     sa.Column("role", sa.Text, nullable=False),
     sa.Column("kind", sa.Text, nullable=False),
     # Null covers every customer.
@@ -77,6 +80,8 @@ class Principal:
     kind: Kind
     customers: frozenset[str] | None
     expires_at: datetime
+    owner_id: int
+    """The person behind a borrowed token, or the token itself."""
 
     def require(self, action: str) -> None:
         if action not in PERMISSIONS[self.role]:
@@ -123,20 +128,59 @@ def issue(
     return token
 
 
+def delegate(engine: sa.Engine, person: Principal, now: datetime) -> str:
+    """Lend a person's access to the assistant: same role and customers, no more.
+
+    The result is an agent token, so it cannot approve anything.
+    """
+    if person.kind != "person":
+        raise AccessDenied("Access denied: only a person can lend access")
+    token = f"fin_{secrets.token_urlsafe(32)}"
+    with engine.begin() as conn:
+        conn.execute(
+            sa.insert(access_tokens).values(
+                token_hash=_digest(token),
+                name=f"assistant.{person.name}"[:39],
+                parent_id=person.token_id,
+                role=person.role,
+                kind="agent",
+                customers=None
+                if person.customers is None
+                else sorted(person.customers),
+                created_at=now,
+                expires_at=min(person.expires_at, now + LOAN_LASTS),
+            )
+        )
+    return token
+
+
 def verify(engine: sa.Engine, token: str, now: datetime) -> Principal | None:
-    table = access_tokens.c
+    table, parent = access_tokens.c, access_tokens.alias("parent")
     with engine.connect() as conn:
         row = conn.execute(
-            sa.select(access_tokens).where(
+            sa.select(access_tokens)
+            .outerjoin(parent, parent.c.token_id == table.parent_id)
+            .where(
                 table.token_hash == _digest(token),
                 table.expires_at > now,
                 table.revoked_at.is_(None),
+                # A person without a parent has nulls here.
+                sa.or_(parent.c.token_id.is_(None), parent.c.expires_at > now),
+                parent.c.revoked_at.is_(None),
             )
         ).one_or_none()
     if row is None:
         return None
     scope = None if row.customers is None else frozenset(row.customers)
-    return Principal(row.token_id, row.name, row.role, row.kind, scope, row.expires_at)
+    return Principal(
+        row.token_id,
+        row.name,
+        row.role,
+        row.kind,
+        scope,
+        row.expires_at,
+        owner_id=row.parent_id or row.token_id,
+    )
 
 
 def revoke(engine: sa.Engine, token_id: int, now: datetime) -> bool:

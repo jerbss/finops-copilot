@@ -59,6 +59,7 @@ def test_mixed_question_combines_records_and_dated_policies(
     question = "Can we send another reminder for INV-1053?"
     plan = Plan(
         in_scope=True,
+        wants_ticket=False,
         action="reminder",
         needs=["invoice"],
         policy_question="How often can follow-up reminders be sent?",

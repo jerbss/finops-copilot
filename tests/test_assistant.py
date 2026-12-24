@@ -85,6 +85,7 @@ def plan(
 ) -> Plan:
     return Plan(
         in_scope=bool(needs),
+        wants_ticket=False,
         action=action,
         policy_question=rule,
         needs=list(needs),
@@ -147,6 +148,7 @@ def test_rule_question_brings_the_policy_even_if_the_plan_forgot_it() -> None:
 def test_out_of_scope_wins_over_requested_sources() -> None:
     odd = Plan(
         in_scope=False,
+        wants_ticket=False,
         action="reminder",
         policy_question="x",
         needs=["invoice"],
