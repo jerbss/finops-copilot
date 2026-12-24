@@ -196,6 +196,10 @@ uv run --locked python -m invoice_case INV-1052
 
 If the last reconciliation is more than 24 hours old, the case is `unconfirmed`: BRL 180.00 is recorded as outstanding, but `confirmed_outstanding_minor` is `null`. Run `python -m reconcile` with the simulator on and look again. The ERP had the payment all along, and the invoice is now `paid`. After the same run, `INV-1051` shows a partial payment and `INV-1053` a confirmed overdue balance. [Why the balance can be unknown](docs/adr/0008-invoice-status.md).
 
+## Let an AI agent look things up
+
+[`mcp_server.py`](mcp_server.py) offers five read-only tools over the Model Context Protocol: customer, invoice, payment history, contact history and synchronization health. Every call checks the token, its role and the customers it covers. An agent never touches the database. [Try it with a separate client](docs/mcp-walkthrough.md), including the refused calls.
+
 ## Quality checks
 
 [CI](.github/workflows/ci.yml) runs on every pull request and push to `main` with Python 3.13 and 3.14. To run the same checks locally with your selected Python version:

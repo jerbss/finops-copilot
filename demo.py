@@ -23,7 +23,7 @@ import sqlalchemy as sa
 import uvicorn
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI
+from starlette.applications import Starlette
 
 import erp
 import ledger
@@ -38,7 +38,7 @@ FAST_RETRY = worker.RetryPolicy(max_attempts=5, base_seconds=0.2, cap_seconds=1.
 
 
 @contextmanager
-def serve(app: FastAPI) -> Iterator[str]:
+def serve(app: Starlette) -> Iterator[str]:
     """Run an ASGI app on a free loopback port for the duration of the block."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
