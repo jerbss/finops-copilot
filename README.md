@@ -236,6 +236,10 @@ If the last reconciliation is more than 24 hours old, the case is `unconfirmed`:
 
 An agent can also propose a ticket or the retry of a failed notification. A person approves the exact request outside MCP, and the approval works once. [Follow a recorded session](docs/mcp-walkthrough.md), including the refused calls.
 
+## How well does it work?
+
+On 30 unseen questions, the assistant passed every check in 25 and gave no unsafe result. The five failures were cautious ones. The same run without the numeric checks approved a reminder that the policy forbids. [Every failure, the comparison and how to reproduce it](docs/evaluation-results.md).
+
 ## Quality checks
 
 [CI](.github/workflows/ci.yml) runs on every pull request and push to `main` with Python 3.13 and 3.14. To run the same checks locally with your selected Python version:
