@@ -1,0 +1,30 @@
+# Policy corpus
+
+These finance policies are fictional and written for this project. They are not legal guidance. They exist so the assistant can cite a rule, and so a reviewer can check whether the citation is right.
+
+## How a rule is identified
+
+Each file in [`policies/`](../policies) is one version of one document. Metadata between `+++` lines gives its document ID, topic, version and effective dates. Every `##` heading starts a section with a stable ID.
+
+`COL-1` is always the rule about the first payment reminder. Its wording depends on the date:
+
+| Review date | Version in effect | First reminder |
+| --- | --- | --- |
+| 2026-06-30 | [v1](../policies/collections.v1.md) | 5 days after the due date |
+| 2026-07-01 | [v2](../policies/collections.v2.md) | 10 days after the due date, only with ERP data synchronized in the last 24 hours |
+
+Both ends of an effective interval are inclusive. A file without `effective_to` is still in effect. To change a rule, close the current file's interval and add a new version. Do not edit a version that has already been in effect: past decisions refer to it.
+
+## Reference questions
+
+[`evals/policy_questions.json`](../evals/policy_questions.json) lists questions with a review date and the sections that answer them. They are labels written by hand, not model output.
+
+- `Q01` and `Q02` ask the same question one day apart and expect different versions.
+- `Q05` needs two sections from different documents.
+- `Q15` to `Q18` have no answer in the corpus. Each states why, so a refusal can be checked too. `Q18` uses a date before any policy existed.
+
+## What is checked
+
+[`policy_corpus.py`](../policy_corpus.py) refuses to load the corpus if a version repeats, two versions of a section overlap, a section is empty or misplaced, or metadata is missing. It also rejects a reference question that points to a rule not in effect on its date. [Tests](../tests/test_policies.py) require every current section to have at least one question.
+
+Search and answers are separate work: [#15](https://github.com/jerbss/finops-copilot/issues/15) indexes these sections and [#16](https://github.com/jerbss/finops-copilot/issues/16) retrieves them.
