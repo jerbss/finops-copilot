@@ -117,9 +117,10 @@ def test_required_rules_are_added_in_the_version_in_effect(db: sa.Engine) -> Non
     policy_index.index(db, load_corpus(), embedder)
     policies = IndexedPolicies(db, lambda: embedder)
     day = date(2026, 6, 30)
+    question = "formal notice channel, contact history and approved refund"
 
     def found(*required: str) -> dict[str, dict[str, object]]:
-        rules = policies.find("refund deadline", day, required)
+        rules = policies.find(question, day, required)
         return {str(rule["section_id"]): rule for rule in rules}
 
     assert "COL-2" not in found()
