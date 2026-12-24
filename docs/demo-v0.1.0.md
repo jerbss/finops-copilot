@@ -30,6 +30,8 @@ This is the unedited output of `uv run --locked python -m demo`, recorded before
 Ledger: 4 payments; outstanding centavos {'INV-1042': 0, 'INV-1043': 0, 'INV-1044': 0}
 ```
 
+The simulator gained two payments after this release ([#17](https://github.com/jerbss/finops-copilot/issues/17)). A run on the current code scans 7 payments and rejects 3.
+
 ## What each section shows
 
 1. **Duplicate delivery.** The same event is acknowledged once and then reported as a duplicate. A second event ID for the same payment is accepted into the inbox, but the worker applies the payment only once.

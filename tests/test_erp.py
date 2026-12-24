@@ -56,7 +56,8 @@ def test_payments_are_listed_in_pages_with_a_cursor() -> None:
     assert [p["payment_id"] for p in first["items"]] == ["PAY-731", "PAY-740"]
     assert first["next_cursor"] == "PAY-740"
     rest = client.get("/payments", params={"after": "PAY-740", "limit": 50}).json()
-    assert [p["payment_id"] for p in rest["items"]] == ["PAY-741", "PAY-750", "PAY-760"]
+    ids = [p["payment_id"] for p in rest["items"]]
+    assert ids == ["PAY-741", "PAY-750", "PAY-760", "PAY-770", "PAY-780"]
     assert rest["next_cursor"] is None
 
 
