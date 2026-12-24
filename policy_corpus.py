@@ -19,6 +19,8 @@ from pydantic import BaseModel, Field, ValidationError
 ROOT = Path(__file__).resolve().parent
 POLICY_DIR = ROOT / "policies"
 QUESTIONS = ROOT / "evals" / "policy_questions.json"
+# Written after the cutoff was chosen and never used to adjust it.
+UNSEEN_QUESTIONS = ROOT / "evals" / "policy_questions_unseen.json"
 FRONT_MATTER = re.compile(r"\A\+\+\+\n(.*?)\n\+\+\+\n(.*)\Z", re.DOTALL)
 HEADING = re.compile(r"^## ([A-Z]{3}-[0-9]+) (.+)$", re.MULTILINE)
 
@@ -60,7 +62,7 @@ class SectionRef(BaseModel, frozen=True, extra="forbid"):
 
 
 class Question(BaseModel, frozen=True, extra="forbid"):
-    id: str = Field(pattern=r"^Q[0-9]{2,}$")
+    id: str = Field(pattern=r"^[QU][0-9]{2,}$")
     question: str = Field(min_length=1)
     as_of: date
     expected: tuple[SectionRef, ...]

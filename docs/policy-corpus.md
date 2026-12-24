@@ -35,4 +35,15 @@ With PostgreSQL running and migrations applied:
 uv run --locked python -m policy_index
 ```
 
-The first run downloads a 65 MB model and reports `"added": 15`. Run it again and it reports `"unchanged": 15` without embedding anything. [Why a local model and a separate schema](adr/0007-policy-index.md). Retrieval is the next step ([#16](https://github.com/jerbss/finops-copilot/issues/16)).
+The first run downloads a 65 MB model and reports `"added": 15`. Run it again and it reports `"unchanged": 15` without embedding anything. [Why a local model and a separate schema](adr/0007-policy-index.md).
+
+## Ask it
+
+```sh
+uv run --locked python -m policy_search "When should the first payment reminder be sent?" --as-of 2026-06-30
+uv run --locked python -m policy_search "When should the first payment reminder be sent?" --as-of 2026-07-01
+```
+
+The first call returns `COL-1` v1 and the second returns v2, each with its excerpt and source file. A rule cited by another rule comes along: a question about suspension returns `COL-3` and the formal notice rule it depends on, `NTF-2`.
+
+The command returns evidence, not advice. Exit code `3` means no evidence, and the output says whether nothing was close enough or no policy existed on that date. An empty index is an error (`1`), because it says nothing about the policies. [Measured hits and misses](retrieval-baseline.md).

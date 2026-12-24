@@ -1,0 +1,138 @@
+[
+  {
+    "id": "U01",
+    "question": "How many days after the due date does the initial nudge go out?",
+    "as_of": "2026-09-10",
+    "expected": [
+      {
+        "section_id": "COL-1",
+        "version": 2
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U02",
+    "question": "What is the maximum number of reminders per invoice?",
+    "as_of": "2026-02-01",
+    "expected": [
+      {
+        "section_id": "COL-2",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U03",
+    "question": "The ERP data is two days old. Can I still send the reminder?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "COL-1",
+        "version": 2
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U04",
+    "question": "May I text a customer at 8 pm?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "NTF-1",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U05",
+    "question": "What has to be written in a formal notice?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "NTF-2",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U06",
+    "question": "A client is contesting a bill. Do we keep chasing them?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "DSP-1",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U07",
+    "question": "Can the customer keep an overpayment as credit?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "RFD-1",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U08",
+    "question": "Does the refund go back to the original card?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "RFD-3",
+        "version": 1
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U09",
+    "question": "Is the suspension automatic once an invoice is late enough?",
+    "as_of": "2026-12-01",
+    "expected": [
+      {
+        "section_id": "COL-3",
+        "version": 2
+      }
+    ],
+    "no_answer_reason": null
+  },
+  {
+    "id": "U10",
+    "question": "Can the customer pay an overdue invoice in installments?",
+    "as_of": "2026-12-01",
+    "expected": [],
+    "no_answer_reason": "No policy covers installment plans."
+  },
+  {
+    "id": "U11",
+    "question": "How much is the late fee after the second reminder?",
+    "as_of": "2026-12-01",
+    "expected": [],
+    "no_answer_reason": "No policy defines interest or late fees."
+  },
+  {
+    "id": "U12",
+    "question": "Which court handles an unresolved dispute?",
+    "as_of": "2026-12-01",
+    "expected": [],
+    "no_answer_reason": "The dispute policy does not cover legal action."
+  },
+  {
+    "id": "U13",
+    "question": "Who pays the bank fee on a refund?",
+    "as_of": "2026-12-01",
+    "expected": [],
+    "no_answer_reason": "The refund policy does not mention bank fees."
+  }
+]

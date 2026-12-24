@@ -213,7 +213,9 @@ The first engineering problem is making one payment count once, even when delive
 
 ## Read the policies
 
-The [policy corpus](docs/policy-corpus.md) holds fictional collection, notification, dispute and refund rules with versions and effective dates, plus [reference questions](evals/policy_questions.json) labeled with the sections that answer them. Some questions have no answer on purpose. `python -m policy_index` [indexes every version](docs/policy-corpus.md#index-it) in pgvector with a local model, so it needs no API key. Nothing searches the index yet.
+The [policy corpus](docs/policy-corpus.md) holds fictional collection, notification, dispute and refund rules with versions and effective dates, plus [reference questions](evals/policy_questions.json) labeled with the sections that answer them. Some questions have no answer on purpose. `python -m policy_index` [indexes every version](docs/policy-corpus.md#index-it) in pgvector with a local model, so it needs no API key. `python -m policy_search "question" --as-of 2026-07-01` returns the rule in effect on that date with its source, or says that none applies.
+
+On questions it had never seen, the search placed the right rule in the top five 9 times out of 9, but its similarity cutoff refused only 1 of 4 unsupported questions. [Every miss is listed](docs/retrieval-baseline.md).
 
 ## Inspect the first contract
 

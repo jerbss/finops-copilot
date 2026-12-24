@@ -1,8 +1,6 @@
 """Policy index: repeatable ingestion that never touches the ledger."""
 
-import hashlib
 import os
-import re
 from collections.abc import Sequence
 from datetime import date
 
@@ -10,6 +8,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from conftest import MigrationConfig
+from fakes import WordEmbedder
 
 import ledger
 import policy_index
@@ -21,28 +20,6 @@ pytestmark = pytest.mark.skipif(
     reason="Set FINOPS_TEST_DB=1 for PostgreSQL tests",
 )
 chunks = policy_index.policy_chunks
-
-
-class WordEmbedder:
-    """Deterministic stand-in: shared words give similar vectors. No download."""
-
-    def __init__(self, model: str = "test-words") -> None:
-        self.model = model
-        self.embedded: list[str] = []
-
-    def _vector(self, text: str) -> list[float]:
-        vector = [0.0] * policy_index.DIMENSIONS
-        for word in re.findall(r"[a-z]+", text.lower()):
-            digest = hashlib.sha256(word.encode()).digest()
-            vector[int.from_bytes(digest[:4]) % policy_index.DIMENSIONS] += 1.0
-        return vector
-
-    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
-        self.embedded += texts
-        return [self._vector(text) for text in texts]
-
-    def embed_query(self, text: str) -> list[float]:
-        return self._vector(text)
 
 
 def section(text: str = "Wait ten days.", version: int = 1) -> Section:
