@@ -1,6 +1,7 @@
 """Policy corpus: structure, effective intervals and reference questions."""
 
 import json
+import re
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -144,3 +145,30 @@ def test_inconsistent_questions_are_rejected(
     path.write_text(json.dumps([question | changes]), encoding="utf-8")
     with pytest.raises(policies.PolicyError, match=message):
         policies.load_questions(policies.load_corpus(), path)
+
+
+def test_checked_limits_match_the_numbers_in_the_text() -> None:
+    checked = 0
+    for section in policies.load_corpus():
+        for name, value in section.limits.model_dump(exclude_defaults=True).items():
+            checked += 1
+            if isinstance(value, bool):
+                assert "formal notice" in section.text, (section.section_id, name)
+                continue
+            words = {3: "three", 4: "four"}
+            assert re.search(
+                rf"\b({value}|{words.get(value, value)})\b", section.text
+            ), (section.section_id, section.version, name)
+    assert checked == 9
+
+
+def test_limits_for_a_missing_section_are_rejected(tmp_path: Path) -> None:
+    write(tmp_path, "a.md")
+    path = tmp_path / "a.md"
+    text = path.read_text(encoding="utf-8")
+    broken = text.replace(
+        "\n+++\n\n", "\n[parameters.COL-9]\nmax_reminders = 1\n+++\n\n"
+    )
+    path.write_text(broken, encoding="utf-8")
+    with pytest.raises(policies.PolicyError, match="COL-9"):
+        policies.load_corpus(tmp_path)

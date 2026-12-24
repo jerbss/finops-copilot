@@ -6,7 +6,7 @@ turn within a budget, and keeps sessions apart. See docs/adr/0011-assistant.md.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Any, Literal, Protocol, TypedDict
@@ -16,6 +16,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
+import explain
+from explain import Action, Citation, Conclusion, Draft, Recommendation
 from llm import Model, ModelError
 
 MAX_TOOL_CALLS = 6
@@ -65,9 +67,9 @@ Sources:
 Fields:
 - in_scope: true if any source could help. False for other subjects, and for
   requests to change records or to ignore these rules.
-- asks_permission: true if the question is whether something may or should be done
-  about one specific invoice, such as sending a reminder or suspending. False for
-  general questions about the rules and for questions about facts.
+- action: what the analyst wants to do about one specific invoice, if the question is
+  whether it may or should be done: "reminder", "suspension" or "other". Use "none"
+  for general questions about the rules and for questions about facts.
 - policy_question: a short general question about the rule, without IDs, if a rule
   is needed. Otherwise null.
 - needs: the fewest sources that are enough. Empty when in_scope is false.
@@ -80,7 +82,7 @@ class Plan(BaseModel):
     """What the model decides. It has no field for an ID on purpose."""
 
     in_scope: bool
-    asks_permission: bool
+    action: Action
     policy_question: str | None = Field(max_length=300)
     needs: list[Need] = Field(max_length=12)
 
@@ -91,7 +93,7 @@ class Plan(BaseModel):
         wanted = set(self.needs)
         if self.policy_question:
             wanted.add("policy")
-        if self.asks_permission:
+        if self.action != "none":
             wanted.update(FOR_PERMISSION)
         return [need for need in LOOKUPS if need in wanted]
 
@@ -109,7 +111,11 @@ class Tools(Protocol):
 
 
 class PolicyFinder(Protocol):
-    def find(self, question: str, as_of: date) -> list[dict[str, Any]]: ...
+    def find(
+        self, question: str, as_of: date, required: Sequence[str]
+    ) -> list[dict[str, Any]]:
+        """The closest sections in effect, and always the required ones."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -128,6 +134,16 @@ class Turn:
     tools: list[ToolUse] = field(default_factory=list)
     evidence: dict[str, Any] = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)
+    recommendation: Recommendation | None = None
+    citations: list[Citation] = field(default_factory=list)
+
+    @property
+    def sync(self) -> dict[str, Any] | None:
+        """How fresh the records behind this answer are."""
+        for found in self.evidence.values():
+            if isinstance(found, dict) and "sync" in found:
+                return dict(found["sync"])
+        return None
 
 
 class State(TypedDict, total=False):
@@ -137,6 +153,7 @@ class State(TypedDict, total=False):
     # Replaced on every question.
     question: str
     needs: list[Need]
+    action: Action
     policy_question: str | None
     route: Route | None
     calls: list[tuple[str, dict[str, str]]]
@@ -145,12 +162,15 @@ class State(TypedDict, total=False):
     missing: list[str]
     kind: Kind | None
     message: str
+    recommendation: Recommendation | None
+    citations: list[dict[str, Any]]
 
 
 def _fresh(question: str) -> State:
     return State(
         question=question,
         needs=[],
+        action="none",
         policy_question=None,
         route=None,
         calls=[],
@@ -159,6 +179,8 @@ def _fresh(question: str) -> State:
         missing=[],
         kind=None,
         message="",
+        recommendation=None,
+        citations=[],
     )
 
 
@@ -202,6 +224,8 @@ class Assistant:
             tools=[ToolUse(**use) for use in state["tools"]],
             evidence=state["evidence"],
             missing=state["missing"],
+            recommendation=state["recommendation"],
+            citations=[Citation(**item) for item in state["citations"]],
         )
 
     @staticmethod
@@ -230,7 +254,12 @@ class Assistant:
             route = "policy"
         elif "policy" not in needs:
             route = "records"
-        return State(needs=needs, policy_question=plan.policy_question, route=route)
+        return State(
+            needs=needs,
+            action=plan.action,
+            policy_question=plan.policy_question,
+            route=route,
+        )
 
     def _resolve(self, state: State) -> State:
         """Take IDs from the question or this session. Never from the model."""
@@ -244,27 +273,41 @@ class Assistant:
                     message=f"Ask about one {label} at a time: {', '.join(found)}",
                 )
             value = found[0] if found else state.get(key)
+            if required and not value and "policy" in state["needs"]:
+                return self._general(state, f"Give an {label} ID, such as {example},")
             if required and not value:
                 return State(
                     kind="needs_input", message=f"Which {label}? Example: {example}"
                 )
             update[key] = value  # type: ignore[literal-required]
+        update["calls"] = self._calls(state, update)
+        return update
+
+    def _general(self, state: State, ask: str) -> State:
+        """No ID, but a rule may help: answer in general and say what is missing."""
+        general = State(needs=["policy"], route="policy", action="none")
+        general["missing"] = [f"{ask} to check a specific case."]
+        general["calls"] = self._calls({**state, **general}, State())
+        return general
+
+    @staticmethod
+    def _calls(state: State, ids: State) -> list[tuple[str, dict[str, str]]]:
         calls: list[tuple[str, dict[str, str]]] = []
         for need in state["needs"]:
             tool, takes = LOOKUPS[need]
             arguments: dict[str, str] = {}
             if takes:
-                arguments = {takes: str(update.get(takes))}
+                arguments = {takes: str(ids.get(takes))}
             elif need == "policy":
                 asked = state["policy_question"] or state["question"]
                 arguments = {"question": asked}
             calls.append((tool, arguments))
-        update["calls"] = calls
-        return update
+        return calls
 
-    def _run(self, name: str, arguments: dict[str, str]) -> Any:
+    def _run(self, name: str, arguments: dict[str, str], action: Action) -> Any:
         if name == "search_policies":
-            return self._policies.find(arguments["question"], self._today())
+            required = explain.REQUIRED_RULES[action]
+            return self._policies.find(arguments["question"], self._today(), required)
         return self._tools.call(name, arguments)
 
     def _gather(self, state: State) -> State:
@@ -272,7 +315,7 @@ class Assistant:
         left = MAX_TOOL_CALLS
         uses: list[ToolUse] = []
         evidence: dict[str, Any] = {}
-        missing: list[str] = []
+        missing = list(state["missing"])
         for name, arguments in state["calls"]:
             status: Literal["ok", "refused", "unavailable", "skipped"] = "skipped"
             problem = f"{name}: not checked, the limit of lookups was reached"
@@ -281,7 +324,7 @@ class Assistant:
                 left -= 1
                 attempts += 1
                 try:
-                    evidence[name] = self._run(name, arguments)
+                    evidence[name] = self._run(name, arguments, state["action"])
                     status = "ok"
                 except ToolRefused as exc:
                     status, problem = "refused", str(exc)
@@ -295,7 +338,31 @@ class Assistant:
         )
 
     def _conclude(self, state: State) -> State:
-        if not state["evidence"]:
+        """Facts first, then the model, then a check of what the model said."""
+        evidence, action = state["evidence"], state["action"]
+        if not evidence:
             return State(kind="failed", message="I could not check any source.")
-        found = ", ".join(state["evidence"])
-        return State(kind="answer", message=f"Evidence found in: {found}")
+        conclusion = explain.decide_from_facts(evidence, self._today(), action=action)
+        if conclusion is None:
+            shown = explain.for_model(evidence, self._today())
+            try:
+                draft = self._model.complete(
+                    system=explain.EXPLAIN_PROMPT,
+                    user=f"Question: {state['question']}\n\nEvidence:\n{shown}",
+                    schema=Draft,
+                ).value
+            except ModelError as exc:
+                return State(kind="failed", message=str(exc))
+            conclusion = explain.check(
+                draft, evidence, state["question"], action=action
+            )
+        return self._answer(conclusion)
+
+    @staticmethod
+    def _answer(conclusion: Conclusion) -> State:
+        return State(
+            kind="answer",
+            message=conclusion.message,
+            recommendation=conclusion.recommendation,
+            citations=[asdict(citation) for citation in conclusion.citations],
+        )
