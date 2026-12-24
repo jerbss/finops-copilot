@@ -5,6 +5,7 @@ from sqlalchemy import Connection
 
 # These modules register their tables on the shared metadata.
 import access  # noqa: F401
+import approvals  # noqa: F401
 import policy_index  # noqa: F401
 from ledger import database, metadata
 

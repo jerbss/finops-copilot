@@ -8,7 +8,7 @@ An AI agent needs invoice evidence. Database access would let it read everything
 
 ## Decision
 
-Agents use an [MCP](https://modelcontextprotocol.io/) server with five read-only tools. Each call passes three checks on the server:
+Agents use an [MCP](https://modelcontextprotocol.io/) server with typed tools. The read tools are described here; [ADR 0010](0010-human-approval.md) covers writes. Each call passes three checks on the server:
 
 1. **Identity.** A bearer token is looked up on every request, so an expired or revoked token fails immediately with HTTP 401.
 2. **Role.** `viewer`, `analyst` and `admin` have explicit permissions. A viewer cannot read contact history or failed events.

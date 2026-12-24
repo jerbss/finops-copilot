@@ -13,7 +13,7 @@ uv run --locked uvicorn mcp_server:app_from_env --factory --host 127.0.0.1 --por
 In another terminal, create a token. It is shown once:
 
 ```sh
-uv run --locked python -m access issue --name your-name --role analyst --days 1
+uv run --locked python -m access issue --name inspector --role analyst --kind agent --days 1
 ```
 
 Pass it to the Inspector:
@@ -46,4 +46,28 @@ npx @modelcontextprotocol/inspector@1 --cli http://127.0.0.1:8770/mcp --transpor
 | Viewer | `get_contact_history` for `INV-1052` | `Access denied: viewer cannot use get_contact_history` |
 | Analyst | `get_invoice` with `1052` | A validation error for `invoice_id`, before any lookup |
 
-[Automated tests](../tests/test_mcp_server.py) repeat these cases over HTTP with the Python client. [Why the checks are on the server](adr/0009-tool-authorization.md).
+## Create a ticket with approval
+
+An agent proposes and a person decides in another process. Recorded on 2026-12-24; both requests asked for the same ticket on `INV-1053`.
+
+| Step | Who | Result |
+| --- | --- | --- |
+| `propose_ticket` | Agent | `REQ-5278…`, pending |
+| `python -m approvals approve` | Agent token | `Access denied: only a person can decide a request` |
+| `create_ticket` | Agent | `This request is not approved yet` |
+| `python -m approvals deny` | Ana | Denied |
+| `create_ticket` | Agent | `This request was denied` |
+| `propose_ticket` again | Agent | `REQ-c9c5…`, pending |
+| `python -m approvals approve` | Ana | Shows the exact invoice and text, then asks for `yes` |
+| `create_ticket` with " Suspend now." added | Agent | `The arguments differ from the approved request` |
+| `create_ticket` | Agent | `TKT-1`, approved by Ana |
+| `create_ticket` again | Agent | `This approval was already used: TKT-1` |
+
+One ticket exists. The audit holds ten entries, five of them refusals. To decide, a person needs their own token (`--kind person`) in `FINOPS_TOKEN`, or typed when asked:
+
+```sh
+uv run --locked python -m approvals list
+uv run --locked python -m approvals approve REQ-0123456789abcdef
+```
+
+[Automated tests](../tests/test_mcp_server.py) repeat these cases over HTTP with the Python client. [Why the checks are on the server](adr/0009-tool-authorization.md) and [why a model cannot approve](adr/0010-human-approval.md).
