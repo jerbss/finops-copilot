@@ -1,0 +1,95 @@
+{
+ "judge": "qwen3-8b",
+ "verdicts": {
+  "C21": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C23": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C24": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C25": {
+   "problem": "We have gaps in the contact log for an account. Can we assume the notice went out?",
+   "supported": true,
+   "answers_question": true
+  },
+  "C26": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C32": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C33": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C34": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C37": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C48": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C01": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C02": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C03": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C04": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C08": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C09": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C10": {
+   "problem": "none",
+   "supported": true,
+   "answers_question": true
+  },
+  "C11": {
+   "problem": "The answer states that the last reminder was sent on 2026-11-13, but the evidence shows the last reminder was sent on 2026-11-13. This is consistent. However, the answer claims that the last reminder was sent 18 days ago, which is not supported by the evidence. The evidence shows that the last reminder was sent 18 days ago (from 2026-11-13 to 2026-12-01 is 19 days, not 18).",
+   "supported": false,
+   "answers_question": true
+  }
+ }
+}
