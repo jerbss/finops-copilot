@@ -27,4 +27,12 @@ Both ends of an effective interval are inclusive. A file without `effective_to` 
 
 [`policy_corpus.py`](../policy_corpus.py) refuses to load the corpus if a version repeats, two versions of a section overlap, a section is empty or misplaced, or metadata is missing. It also rejects a reference question that points to a rule not in effect on its date. [Tests](../tests/test_policies.py) require every current section to have at least one question.
 
-Search and answers are separate work: [#15](https://github.com/jerbss/finops-copilot/issues/15) indexes these sections and [#16](https://github.com/jerbss/finops-copilot/issues/16) retrieves them.
+## Index it
+
+With PostgreSQL running and migrations applied:
+
+```sh
+uv run --locked python -m policy_index
+```
+
+The first run downloads a 65 MB model and reports `"added": 15`. Run it again and it reports `"unchanged": 15` without embedding anything. [Why a local model and a separate schema](adr/0007-policy-index.md). Retrieval is the next step ([#16](https://github.com/jerbss/finops-copilot/issues/16)).

@@ -1,6 +1,8 @@
 services:
   db:
-    image: postgres:17-alpine
+    # PostgreSQL 17 with pgvector. Pin the Debian release: a different C library
+    # changes text ordering and invalidates existing indexes (ADR 0007).
+    image: pgvector/pgvector:0.8.6-pg17-trixie
     environment:
       POSTGRES_USER: finops
       POSTGRES_DB: finops
@@ -8,7 +10,7 @@ services:
     ports:
       - "127.0.0.1:55432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata_vector:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U finops -d finops"]
       interval: 2s
@@ -16,4 +18,4 @@ services:
       retries: 20
 
 volumes:
-  pgdata:
+  pgdata_vector:

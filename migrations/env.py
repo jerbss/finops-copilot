@@ -3,6 +3,7 @@
 from alembic import context
 from sqlalchemy import Connection
 
+import policy_index  # noqa: F401  registers its table on the shared metadata
 from ledger import database, metadata
 
 
