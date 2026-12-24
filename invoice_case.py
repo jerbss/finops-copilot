@@ -73,7 +73,7 @@ class Dispute:
 
 
 @dataclass(frozen=True)
-class InvoiceCase:
+class InvoiceFacts:
     invoice_id: str
     customer_id: str
     customer_name: str
@@ -89,8 +89,14 @@ class InvoiceCase:
     sync: SyncState
     payments: tuple[PaymentView, ...]
     unapplied_notifications: tuple[Notification, ...]
-    contacts: tuple[Contact, ...]
     dispute: Dispute | None
+
+
+@dataclass(frozen=True)
+class InvoiceCase(InvoiceFacts):
+    """The facts plus the contact history, which not every role may read."""
+
+    contacts: tuple[Contact, ...]
 
 
 def local_date(now: datetime) -> date:
