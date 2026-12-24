@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_migration_round_trip(db: sa.Engine, migration_config: MigrationConfig) -> None:
-    expected = {"customers", "invoices", "payments", "inbox_events", "inbox_replays"}
+    expected = set(ledger.metadata.tables)
     with db.begin() as conn:
         config = migration_config(conn)
         assert expected <= set(sa.inspect(conn).get_table_names())

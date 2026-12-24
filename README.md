@@ -171,17 +171,30 @@ Webhooks can be lost entirely. With the ERP simulator running and the demo invoi
 uv run --locked python -m reconcile
 ```
 
-The [reconciler](reconcile.py) reads every ERP payment page by page (`GET /payments?after=…&limit=…`) and applies each one through the same idempotent ledger. It prints one line per finding that is not a duplicate, then a summary. Against the simulator's data on a ledger that already holds `PAY-731`, the observed output was:
+The [reconciler](reconcile.py) reads every ERP payment page by page (`GET /payments?after=…&limit=…`) and applies each one through the same idempotent ledger. It prints one line per finding that is not a duplicate, then a summary. With only the v0.1.0 invoices seeded and `PAY-731` already in the ledger, the observed output was:
 
 ```json
 {"payment_id": "PAY-740", "result": "inserted", "detail": null}
 {"payment_id": "PAY-741", "result": "inserted", "detail": null}
 {"payment_id": "PAY-750", "result": "inserted", "detail": null}
 {"payment_id": "PAY-760", "result": "rejected", "detail": "Unknown invoice: sync invoice data first"}
-{"run_id": 5, "status": "completed", "scanned": 5, "inserted": 3, "duplicate": 1, "conflict": 0, "rejected": 1, "unknown_to_erp": [], "error": null}
+{"payment_id": "PAY-770", "result": "rejected", "detail": "Unknown invoice: sync invoice data first"}
+{"payment_id": "PAY-780", "result": "rejected", "detail": "Unknown invoice: sync invoice data first"}
+{"run_id": 1, "status": "completed", "scanned": 7, "inserted": 3, "duplicate": 1, "conflict": 0, "rejected": 3, "unknown_to_erp": [], "error": null}
 ```
 
-A second run reports `inserted: 0, duplicate: 4`. `PAY-760` belongs to an invoice FinOps does not have, so it is rejected instead of creating one. Conflicting payment IDs are reported, never overwritten. Local payments the ERP does not list appear in `unknown_to_erp` (only after a complete scan). If the ERP fails mid-scan, the run is recorded as `failed` with exit code `1`; payments already applied stay applied, and the next run picks up the rest. Every run is stored in `reconciliation_runs`, so scheduling it periodically (cron, Task Scheduler) leaves an audit of when the ledger last matched the ERP. [Why a full idempotent scan](docs/adr/0006-reconciliation.md).
+A second run reports `inserted: 0, duplicate: 4`. The last three payments belong to invoices FinOps does not have yet, so they are rejected instead of creating them. The [next section](#investigate-a-disputed-invoice) adds two of those invoices; `PAY-760` stays unknown. Conflicting payment IDs are reported, never overwritten. Local payments the ERP does not list appear in `unknown_to_erp` (only after a complete scan). If the ERP fails mid-scan, the run is recorded as `failed` with exit code `1`; payments already applied stay applied, and the next run picks up the rest. Every run is stored in `reconciliation_runs`, so scheduling it periodically (cron, Task Scheduler) leaves an audit of when the ledger last matched the ERP. [Why a full idempotent scan](docs/adr/0006-reconciliation.md).
+
+## Investigate a disputed invoice
+
+Seed three more invoices, then look at one whose customer says it was already paid:
+
+```sh
+uv run --locked python -m demo_cases
+uv run --locked python -m invoice_case INV-1052
+```
+
+If the last reconciliation is more than 24 hours old, the case is `unconfirmed`: BRL 180.00 is recorded as outstanding, but `confirmed_outstanding_minor` is `null`. Run `python -m reconcile` with the simulator on and look again. The ERP had the payment all along, and the invoice is now `paid`. After the same run, `INV-1051` shows a partial payment and `INV-1053` a confirmed overdue balance. [Why the balance can be unknown](docs/adr/0008-invoice-status.md).
 
 ## Quality checks
 

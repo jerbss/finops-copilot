@@ -55,6 +55,8 @@ invoices = sa.Table(
     sa.Column("customer_id", sa.ForeignKey("customers.customer_id"), nullable=False),
     sa.Column("total_minor", sa.BigInteger, nullable=False),
     sa.Column("currency", sa.Text, nullable=False),
+    # Null means unknown, for invoices recorded before due dates existed.
+    sa.Column("due_date", sa.Date),
     sa.CheckConstraint("invoice_id ~ '^INV-[0-9]+$'", name="invoice_id_format"),
     sa.CheckConstraint("total_minor > 0", name="invoice_positive"),
     sa.CheckConstraint("currency = 'BRL'", name="invoice_brl"),
@@ -78,6 +80,44 @@ payments = sa.Table(
     sa.CheckConstraint("payment_id ~ '^PAY-[0-9]+$'", name="payment_id_format"),
     sa.CheckConstraint("amount_minor > 0", name="payment_positive"),
     sa.CheckConstraint("currency = 'BRL'", name="payment_brl"),
+)
+
+# What was sent to the customer about an invoice, entered by analysts.
+customer_contacts = sa.Table(
+    "customer_contacts",
+    metadata,
+    sa.Column("contact_id", sa.Text, primary_key=True),
+    sa.Column(
+        "invoice_id", sa.ForeignKey("invoices.invoice_id"), nullable=False, index=True
+    ),
+    sa.Column("kind", sa.Text, nullable=False),
+    sa.Column("channel", sa.Text, nullable=False),
+    sa.Column("sent_on", sa.Date, nullable=False),
+    sa.CheckConstraint("contact_id ~ '^CON-[0-9]+$'", name="contact_id_format"),
+    sa.CheckConstraint(
+        "kind IN ('reminder', 'formal_notice')", name="contact_kind_known"
+    ),
+    sa.CheckConstraint("channel IN ('email', 'phone')", name="contact_channel_known"),
+)
+
+invoice_disputes = sa.Table(
+    "invoice_disputes",
+    metadata,
+    sa.Column("dispute_id", sa.Text, primary_key=True),
+    sa.Column("invoice_id", sa.ForeignKey("invoices.invoice_id"), nullable=False),
+    sa.Column("reason", sa.Text, nullable=False),
+    sa.Column("opened_on", sa.Date, nullable=False),
+    sa.Column("closed_on", sa.Date),
+    sa.CheckConstraint("dispute_id ~ '^DIS-[0-9]+$'", name="dispute_id_format"),
+    sa.CheckConstraint(
+        "closed_on IS NULL OR closed_on >= opened_on", name="dispute_interval_ordered"
+    ),
+    sa.Index(
+        "ix_invoice_disputes_open",
+        "invoice_id",
+        unique=True,
+        postgresql_where=sa.text("closed_on IS NULL"),
+    ),
 )
 
 # One row per delivered notification. Receipt is separate from applying the

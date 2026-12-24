@@ -42,6 +42,8 @@ PAYMENTS = {
         _payment("PAY-741", "INV-1043", 20000),
         _payment("PAY-750", "INV-1044", 8000),
         _payment("PAY-760", "INV-1099", 4000),
+        _payment("PAY-770", "INV-1051", 6000),
+        _payment("PAY-780", "INV-1052", 18000),
     )
 }
 PAYMENT_ID = "^PAY-[0-9]+$"
