@@ -30,10 +30,7 @@ def db() -> Iterator[sa.Engine]:
     admin = ledger.database()
     with admin.begin() as conn:
         conn.execute(sa.schema.CreateSchema(schema))
-    engine = sa.create_engine(
-        admin.url,
-        connect_args={"options": f"-csearch_path={schema}", "connect_timeout": 5},
-    )
+    engine = ledger.database(schema)
     try:
         with engine.begin() as conn:
             assert conn.scalar(sa.text("SELECT current_schema()")) == schema

@@ -1,6 +1,7 @@
 """PostgreSQL ledger for the simulated ERP."""
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -12,9 +13,15 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID, insert
 from erp_client import Payment
 
 metadata = sa.MetaData()
+# Extensions are database-wide. Keeping them in their own schema means dropping a
+# test or demo schema cannot remove a type that other schemas depend on.
+EXTENSION_SCHEMA = "extensions"
 
 
-def database() -> sa.Engine:
+def database(schema: str = "public") -> sa.Engine:
+    """Connect to one schema of the local database, plus shared extensions."""
+    if not re.fullmatch(r"[a-z_][a-z0-9_]*", schema):
+        raise ValueError("Invalid schema name")
     load_dotenv(Path(__file__).with_name(".env"))
     password = os.getenv("FINOPS_DB_PASSWORD")
     if not password:
@@ -27,7 +34,10 @@ def database() -> sa.Engine:
         port=55432,
         database="finops",
     )
-    return sa.create_engine(url, connect_args={"connect_timeout": 5})
+    search_path = f"-csearch_path={schema},{EXTENSION_SCHEMA}"
+    return sa.create_engine(
+        url, connect_args={"connect_timeout": 5, "options": search_path}
+    )
 
 
 customers = sa.Table(

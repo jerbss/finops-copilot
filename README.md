@@ -55,7 +55,7 @@ Keep the ERP running. From a second terminal at the repository root, create the 
 uv run --locked python -m init_env
 ```
 
-Then start a local PostgreSQL 17 database with Docker Compose:
+Then start a local PostgreSQL 17 database with Docker Compose. If you already ran v0.1.0, [move its data first](docs/adr/0007-policy-index.md#moving-a-v010-database); the new image uses a new volume.
 
 ```sh
 docker compose up -d --wait db
@@ -213,7 +213,7 @@ The first engineering problem is making one payment count once, even when delive
 
 ## Read the policies
 
-The [policy corpus](docs/policy-corpus.md) holds fictional collection, notification, dispute and refund rules with versions and effective dates, plus [reference questions](evals/policy_questions.json) labeled with the sections that answer them. Some questions have no answer on purpose. Nothing searches the corpus yet.
+The [policy corpus](docs/policy-corpus.md) holds fictional collection, notification, dispute and refund rules with versions and effective dates, plus [reference questions](evals/policy_questions.json) labeled with the sections that answer them. Some questions have no answer on purpose. `python -m policy_index` [indexes every version](docs/policy-corpus.md#index-it) in pgvector with a local model, so it needs no API key. Nothing searches the index yet.
 
 ## Inspect the first contract
 
