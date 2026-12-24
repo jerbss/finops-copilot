@@ -1,10 +1,13 @@
-"""Deterministic embedding models for tests. No download, no network."""
+"""Deterministic stand-ins for models. No download, no network."""
 
 import hashlib
 import math
 import re
 from collections.abc import Mapping, Sequence
 
+from pydantic import BaseModel
+
+from llm import Reply
 from policy_index import DIMENSIONS
 
 
@@ -45,3 +48,21 @@ class AngleEmbedder:
 
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         return [self.embed_query(text) for text in texts]
+
+
+class ScriptedModel:
+    """Returns the plan written for a question. Fails on anything unexpected."""
+
+    name = "scripted"
+
+    def __init__(self, plans: Mapping[str, BaseModel]) -> None:
+        self.plans = plans
+        self.calls = 0
+
+    def complete[T: BaseModel](
+        self, *, system: str, user: str, schema: type[T]
+    ) -> Reply[T]:
+        self.calls += 1
+        [plan] = [plan for text, plan in self.plans.items() if text in user]
+        value = schema.model_validate(plan.model_dump())
+        return Reply(value, input_tokens=10, output_tokens=5, seconds=0.0)
